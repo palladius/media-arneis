@@ -48,6 +48,10 @@ archive: autoarchive
 arnectl *args:
         @cd {{justfile_directory()}} && {{BUNDLE}} exec bin/arnectl {{args}}
 
+# Launch Arneis Studio local web UI (Sinatra + Puma + SSE)
+serve port="4567" out_dir="out":
+        @cd {{justfile_directory()}} && {{BUNDLE}} exec bin/arnectl serve --port {{port}} --out-dir {{out_dir}}
+
 list:
         just arnectl list
 

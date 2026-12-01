@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-01
+
+### Added
+- 🎬 feat(web): Added **Arneis Studio** (`arnectl serve` / `just serve`) built on Sinatra + Puma + Server-Sent Events (SSE) with zero Node build step.
+- 🐉 feat(web): Interactive Moviola storyboard with live pending/polling skeletons, inline `<video>` keyframe pausing (`poster_time_sec`), and exact `<canvas>` paused-frame drag-and-drop reordering.
+- 💬 feat(web): Blog-style per-card comment threads + global Director Bar supporting both keyboard input and push-to-talk voice transcription (`/api/transcribe` via Gemini 2.5 Flash IT/EN).
+- 🔒 feat(cli,web): Asset `approved` / `locked` protection, `.trash/` version history restore, and deterministic `$0` `arnectl remux` montage command.
+
+### Fixed
+- 🐛 fix(cli): Injected `.state.yaml` director feedback into `VideoProject` and `KidsStory` prompts on `resume`, and reset downstream `montage` / `post_production_gif` / `final_audio_*` tasks.
+- 🐛 fix(orchestrator): Fixed false deadlock detection during active Veo polling and ensured `verify_task` runs after polling completes.
+- 🐛 fix(cli): Fixed `resume --force` video path mismatch (`video/scene_<N>/video.mp4`), restored rich `arnectl status` output, and replaced LLM-generated `ffmpeg` commands with deterministic `Open3` execution.
+- 🐛 fix(generators): Migrated `Veo`, `Lyria`, and `Chirp` subprocess calls to safe `Open3.popen3` argument arrays, wired `image=` for Veo Image-to-Video in `util/generate_video.py`, fixed hardcoded `/home/riccardo` character paths, and removed the RubyCon stub from `Evaluator#evaluate_video_text`.
+- ⬆️ chore(ruby): Upgraded minimum Ruby version to `>= 3.4.5`.
+
 ## [0.2.9] - 2026-06-07
 
 ### Added

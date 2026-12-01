@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Arneis Studio — Synoptic</title>
+  <link rel="stylesheet" href="/studio.css">
+</head>
+<body data-page="synoptic">
+  <header class="carlessian-header">
+    <a class="brand-link" href="/synoptic.html">
+      <svg class="icon" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/></svg>
+      <span class="brand-title">Arneis Studio</span>
+    </a>
+
+    <div class="header-search">
+      <svg class="icon search-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="global-search" type="search" placeholder="Search projects... (/)" aria-label="Search projects">
+    </div>
+
+    <div class="header-controls">
+      <div class="segmented-control" role="radiogroup" aria-label="Language">
+        <button type="button" role="radio" data-lang="en" aria-checked="true" aria-pressed="true">EN</button>
+        <button type="button" role="radio" data-lang="it" aria-checked="false" aria-pressed="false">IT</button>
+      </div>
+      <button id="theme-toggle" class="icon-btn" type="button" title="Toggle theme" aria-label="Toggle theme">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="section-bar">
+      <h2 data-i18n="synoptic_title">Projects</h2>
+      <div class="filter-bar">
+        <div class="segmented-control" role="radiogroup" aria-label="Project kind">
+          <button type="button" role="radio" data-kind="all" data-filter="all" aria-checked="true" aria-pressed="true" data-i18n="filter_all">All</button>
+          <button type="button" role="radio" data-kind="VideoProject" data-filter="VideoProject" aria-checked="false" aria-pressed="false">VideoProject</button>
+          <button type="button" role="radio" data-kind="KidsStory" data-filter="KidsStory" aria-checked="false" aria-pressed="false">KidsStory</button>
+          <button type="button" role="radio" data-kind="PowerColon" data-filter="PowerColon" aria-checked="false" aria-pressed="false">PowerColon</button>
+          <button type="button" role="radio" data-kind="CharacterImage" data-filter="CharacterImage" aria-checked="false" aria-pressed="false">CharacterImage</button>
+        </div>
+        <div class="filter-divider" aria-hidden="true"></div>
+        <button id="remux-filter" class="bool-switch" type="button" role="switch" aria-checked="false">
+          <span class="bool-box" id="remux-filter-box"></span>
+          <span data-i18n="filter_needs_remux">Needs Remux</span>
+        </button>
+      </div>
+    </div>
+
+    <table class="synoptic-table" id="projects-table">
+      <thead>
+        <tr>
+          <th style="width: 34px;" aria-label="Type"></th>
+          <th data-i18n="col_updated">Updated</th>
+          <th data-i18n="col_project">Project</th>
+          <th data-i18n="col_kind">Kind</th>
+          <th data-i18n="col_progress">Progress</th>
+          <th data-i18n="col_cost">Cost</th>
+          <th data-i18n="col_status">Status</th>
+        </tr>
+      </thead>
+      <tbody id="projects-tbody">
+        <tr><td colspan="7" style="color: var(--text-muted); text-align: center; padding: 18px;">Loading...</td></tr>
+      </tbody>
+    </table>
+    <p class="table-footnote"><em data-i18n="synoptic_hint">Click any row to open the live Moviola storyboard, leave keyboard or voice comments, and reorder clips.</em></p>
+  </main>
+
+  <footer class="carlessian-footer">
+    <div class="footer-left">
+      <strong>Arneis Studio</strong>
+      <a id="footer-version" href="https://github.com/palladius/media-arneis/blob/main/CHANGELOG.md" target="_blank" rel="noopener">v0.3.0</a>
+      <span id="footer-env" class="env-badge">ENV: development</span>
+    </div>
+    <div class="footer-links">
+      <a href="https://github.com/palladius/media-arneis" target="_blank" rel="noopener">GH Repo</a>
+      <a href="https://github.com/palladius/media-arneis/issues" target="_blank" rel="noopener">GHI Issues</a>
+      <a id="add-bug-link" href="https://github.com/palladius/media-arneis/issues/new" target="_blank" rel="noopener">Add a Bug</a>
+    </div>
+  </footer>
+
+  <div id="toast-host" class="toast-host" aria-live="polite"></div>
+  <script type="module" src="/studio.js"></script>
+</body>
+</html>

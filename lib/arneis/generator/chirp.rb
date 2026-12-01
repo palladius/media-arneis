@@ -85,9 +85,8 @@ module Arneis
       private
 
       def call_script(text, output_file, language_code, voice_id)
-        # We'll assume there is a util/generate_audio.py similar to others
-        escaped_text = text.gsub('"', '\"').gsub("`", '\`').gsub("$", '\$')
-        cmd = "uv run util/generate_audio.py --text \"#{escaped_text}\" --lang \"#{language_code}\" --voice \"#{voice_id}\" -o #{output_file}"
+        # Use safe argument array to avoid shell injection/quoting issues
+        cmd_args = ["uv", "run", "util/generate_audio.py", "--text", text.to_s, "--lang", language_code.to_s, "--voice", voice_id.to_s, "-o", output_file]
 
         # If util/generate_audio.py doesn't exist, we'll simulate success for now if in development
         unless File.exist?("util/generate_audio.py")
@@ -102,13 +101,13 @@ module Arneis
         }
 
         success = false
-        Open3.popen3(env, cmd) do |stdin, stdout, stderr, wait_thr|
+        Open3.popen3(env, *cmd_args) do |stdin, stdout, stderr, wait_thr|
           stdin.close
           t_err = Thread.new { begin; while line = stderr.gets; puts "    [CHIRP SCRIPT] #{line.strip}"; end; rescue IOError; end }
           t_out = Thread.new { begin; while line = stdout.gets; success = true if /^MEDIA:(.*)$/.match?(line); end; rescue IOError; end }
           t_err.join
           t_out.join
-          success = wait_thr.value.success? if success.nil?
+          success = wait_thr.value.success? unless success
         end
         {success: success}
       end

@@ -19,7 +19,7 @@ module Arneis
 
       def check_status(operation_id, output_file)
         puts Rainbow("  🔍 [VEO] Checking status for operation: #{operation_id}").cyan
-        cmd = "uv run #{Config.veo_script} -o #{output_file} --check-status \"#{operation_id}\""
+        cmd_args = ["uv", "run", Config.veo_script, "-o", output_file, "--check-status", operation_id.to_s]
 
         env = {
           "GOOGLE_CLOUD_PROJECT" => Config.google_cloud_project,
@@ -27,7 +27,7 @@ module Arneis
         }
 
         success = false
-        Open3.popen3(env, cmd) do |stdin, stdout, stderr, wait_thr|
+        Open3.popen3(env, *cmd_args) do |stdin, stdout, stderr, wait_thr|
           stdin.close
 
           t_err = Thread.new do
@@ -81,10 +81,9 @@ module Arneis
 
         puts Rainbow("  🎥 [VEO] Starting real video generation via Python script (Async: #{async})...").magenta
 
-        # Call script
-        escaped_prompt = Shellwords.escape(prompt)
-        async_flag = async ? "--async-only" : ""
-        cmd = "uv run #{Config.veo_script} #{escaped_prompt} -o #{output_file} #{async_flag}"
+        # Call script using safe argument array
+        cmd_args = ["uv", "run", Config.veo_script, prompt.to_s, "-o", output_file]
+        cmd_args << "--async-only" if async
 
         env = {
           "GOOGLE_CLOUD_PROJECT" => Config.google_cloud_project,
@@ -95,7 +94,7 @@ module Arneis
         operation_id = nil
         begin
           success = false
-          Open3.popen3(env, cmd) do |stdin, stdout, stderr, wait_thr|
+          Open3.popen3(env, *cmd_args) do |stdin, stdout, stderr, wait_thr|
             stdin.close
 
             # Print stderr to show progress
@@ -127,7 +126,7 @@ module Arneis
             t_err.join
             t_out.join
             # Wait for process to exit
-            success = wait_thr.value.success? if success.nil?
+            success = wait_thr.value.success? unless success
           end
 
           if async && operation_id

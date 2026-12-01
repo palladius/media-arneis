@@ -1,0 +1,444 @@
+# frozen_string_literal: true
+
+require "yaml"
+require "json"
+require "fileutils"
+require "time"
+
+module Arneis
+  module Web
+    # Filesystem-backed store reading & mutating out/<project_id>/.state.yaml and .trash/.
+    class ProjectStore
+      attr_reader :out_dir
+
+      def initialize(out_dir)
+        @out_dir = File.expand_path(out_dir)
+        @mutex = Mutex.new
+      end
+
+      def safe_project_dir(project_id)
+        return nil if project_id.nil? || project_id.empty?
+        return nil if project_id.include?("..") || project_id.include?("/") || project_id.include?("\\")
+
+        dir = File.expand_path(File.join(@out_dir, project_id))
+        return nil unless dir.start_with?("#{@out_dir}/") && Dir.exist?(dir)
+
+        dir
+      end
+
+      def safe_media_path(project_id, rel_path)
+        proj_dir = safe_project_dir(project_id)
+        return nil unless proj_dir
+        return nil if rel_path.nil? || rel_path.empty? || rel_path.include?("..")
+
+        full = File.expand_path(File.join(proj_dir, rel_path))
+        return nil unless full.start_with?("#{proj_dir}/") && File.file?(full)
+
+        full
+      end
+
+      def list_projects
+        return [] unless Dir.exist?(@out_dir)
+
+        Dir.children(@out_dir).sort.reverse.filter_map do |entry|
+          next if entry.start_with?(".") || %w[archived best-of].include?(entry)
+
+          dir = File.join(@out_dir, entry)
+          state_file = File.join(dir, ".state.yaml")
+          next unless Dir.exist?(dir) && File.exist?(state_file)
+
+          summarize_project(entry, dir, state_file)
+        end
+      end
+
+      def get_project(project_id)
+        dir = safe_project_dir(project_id)
+        return nil unless dir
+
+        state_file = File.join(dir, ".state.yaml")
+        return nil unless File.exist?(state_file)
+
+        state = YAML.load_file(state_file)
+        kind = detect_kind(dir, state)
+        assets = build_assets(project_id, dir, state, kind)
+        total_cost = assets.sum { |a| a[:cost_usd].to_f }.round(4)
+
+        primary_rel = detect_primary_media(dir, state, kind)
+        montage_state = state["montage"] || state["final_story_assembly"]
+        needs_remux = montage_state.is_a?(Hash) && montage_state["status"] == "pending"
+
+        {
+          id: project_id,
+          title: state["project_title"] || state["story_title"] || state["presentation_title"] || project_id,
+          kind: kind,
+          status: state["status"] || "unknown",
+          updated_at: File.mtime(state_file).iso8601,
+          total_cost_usd: total_cost,
+          needs_remux: needs_remux,
+          primary_media_url: primary_rel ? "/media/#{project_id}/#{primary_rel}" : nil,
+          primary_media_type: primary_rel&.end_with?(".mp4") ? "video" : "other",
+          background_music: build_music_asset(project_id, dir, state),
+          montage: montage_state,
+          assets: assets
+        }
+      end
+
+      def update_asset_state(project_id, asset_id, patch)
+        dir = safe_project_dir(project_id)
+        return {success: false, error: "Project not found"} unless dir
+
+        @mutex.synchronize do
+          state_file = File.join(dir, ".state.yaml")
+          state = YAML.load_file(state_file)
+          target = find_state_item(state, asset_id)
+          return {success: false, error: "Asset not found: #{asset_id}"} unless target
+
+          target["approved"] = !!patch["approved"] if patch.key?("approved")
+          target["locked"] = !!patch["locked"] if patch.key?("locked")
+          if patch.key?("poster_time_sec")
+            val = patch["poster_time_sec"]
+            target["poster_time_sec"] = val&.to_f&.round(2)
+          end
+
+          File.write(state_file, state.to_yaml)
+          {success: true, asset_id: asset_id, state: target}
+        end
+      end
+
+      def reorder_assets(project_id, ordered_ids)
+        dir = safe_project_dir(project_id)
+        return {success: false, error: "Project not found"} unless dir
+        return {success: false, error: "ordered_ids must be a non-empty array"} unless ordered_ids.is_a?(Array) && !ordered_ids.empty?
+
+        @mutex.synchronize do
+          state_file = File.join(dir, ".state.yaml")
+          state = YAML.load_file(state_file)
+          key = if state["scenes"]
+            "scenes"
+          elsif state["pages"]
+            "pages"
+          end
+          return {success: false, error: "Project does not support reordering"} unless key
+
+          prefix = (key == "scenes") ? "scene_" : "page_"
+          id_field = (key == "scenes") ? "scene" : "page"
+
+          items_by_id = state[key].each_with_object({}) { |item, h| h["#{prefix}#{item[id_field]}"] = item }
+          new_list = ordered_ids.filter_map { |aid| items_by_id.delete(aid.to_s) }
+          # Append any remaining items that weren't in ordered_ids to prevent accidental data loss
+          new_list.concat(items_by_id.values)
+
+          state[key] = new_list
+          state["montage"]["status"] = "pending" if state["montage"].is_a?(Hash)
+          state["final_story_assembly"]["status"] = "pending" if state["final_story_assembly"].is_a?(Hash)
+
+          File.write(state_file, state.to_yaml)
+          {success: true, order: new_list.map { |i| "#{prefix}#{i[id_field]}" }}
+        end
+      end
+
+      def restore_take(project_id, asset_id, take_id)
+        dir = safe_project_dir(project_id)
+        return {success: false, error: "Project not found"} unless dir
+        return {success: false, error: "Invalid take_id"} if take_id.to_s.include?("..") || take_id.to_s.include?("/")
+
+        @mutex.synchronize do
+          state_file = File.join(dir, ".state.yaml")
+          state = YAML.load_file(state_file)
+          target = find_state_item(state, asset_id)
+          return {success: false, error: "Asset not found: #{asset_id}"} unless target
+          return {success: false, error: "Asset is locked"} if target["locked"]
+
+          trash_take_dir = File.join(dir, ".trash", take_id)
+          return {success: false, error: "Take not found"} unless Dir.exist?(trash_take_dir)
+
+          dest_rel = artifact_rel_path(asset_id)
+          return {success: false, error: "Unsupported asset_id"} unless dest_rel
+
+          dest_path = File.join(dir, dest_rel)
+          src_file = File.join(trash_take_dir, File.basename(dest_path))
+          return {success: false, error: "Media file missing in take"} unless File.exist?(src_file)
+
+          # Archive current version before restoring
+          if File.exist?(dest_path)
+            backup_dir = File.join(dir, ".trash", "#{Time.now.strftime("%Y%m%d_%H%M%S")}_#{asset_id}_pre_restore")
+            FileUtils.mkdir_p(backup_dir)
+            FileUtils.mv(dest_path, File.join(backup_dir, File.basename(dest_path)))
+            FileUtils.mv("#{dest_path}.asset.json", File.join(backup_dir, "#{File.basename(dest_path)}.asset.json")) if File.exist?("#{dest_path}.asset.json")
+          end
+
+          FileUtils.mkdir_p(File.dirname(dest_path))
+          FileUtils.cp(src_file, dest_path)
+          src_json = "#{src_file}.asset.json"
+          FileUtils.cp(src_json, "#{dest_path}.asset.json") if File.exist?(src_json)
+
+          target["status"] = "done"
+          state["montage"]["status"] = "pending" if state["montage"].is_a?(Hash)
+          state["final_story_assembly"]["status"] = "pending" if state["final_story_assembly"].is_a?(Hash)
+          File.write(state_file, state.to_yaml)
+
+          {success: true, restored: take_id, asset_id: asset_id}
+        end
+      end
+
+      def record_feedback(project_id, prompt:, target_id: nil, force: false)
+        dir = safe_project_dir(project_id)
+        return {success: false, error: "Project not found"} unless dir
+        return {success: false, error: "Prompt cannot be empty"} if prompt.to_s.strip.empty?
+
+        state_file = File.join(dir, ".state.yaml")
+        state = YAML.load_file(state_file)
+        items = state["scenes"] || state["pages"] || []
+
+        resolved_target = target_id.to_s.strip
+        if resolved_target.empty?
+          resolved_target = resolve_target_via_gemini(state, items, prompt)
+          if resolved_target == "unknown" || resolved_target.empty?
+            candidates = items.map do |i|
+              aid = state["scenes"] ? "scene_#{i["scene"]}" : "page_#{i["page"]}"
+              {id: aid, description: i["description"]}
+            end
+            candidates << {id: "background_music", description: "Background music"} if state["background_music"]
+            return {success: false, status: "needs_confirmation", message: "Could not unambiguously identify target asset", candidates: candidates}
+          end
+        end
+
+        target_obj = find_state_item(state, resolved_target)
+        return {success: false, error: "Target asset not found: #{resolved_target}"} unless target_obj
+        if target_obj["locked"] && !force
+          return {success: false, status: "locked", error: "Asset #{resolved_target} is locked. Unlock it first or pass force=true."}
+        end
+
+        # Delegate to Arneis::Cli#feedback so CLI and Web share 100% identical trash & state logic
+        cli = Arneis::Cli.new
+        cli.options = {prompt: prompt, target: resolved_target, force: force}
+        cli.feedback(dir)
+
+        {success: true, target_id: resolved_target, prompt: prompt}
+      end
+
+      private
+
+      def summarize_project(id, dir, state_file)
+        state = YAML.load_file(state_file)
+        kind = detect_kind(dir, state)
+        items = state["scenes"] || state["pages"] || state["slides"] || []
+        done_count = items.count { |i| %w[done verified].include?(i["status"]) }
+        pending_count = items.count { |i| %w[pending in_progress polling].include?(i["status"]) }
+        failed_count = items.count { |i| i["status"] == "failed" }
+        total_cost = Dir.glob(File.join(dir, "**", "*.asset.json")).sum do |jf|
+          JSON.parse(File.read(jf))["cost_usd"].to_f
+        rescue
+          0.0
+        end.round(2)
+
+        montage_state = state["montage"] || state["final_story_assembly"]
+        {
+          id: id,
+          title: state["project_title"] || state["story_title"] || state["presentation_title"] || id,
+          kind: kind,
+          status: state["status"] || "unknown",
+          updated_at: File.mtime(state_file).iso8601,
+          asset_count: items.size,
+          done_count: done_count,
+          pending_count: pending_count,
+          failed_count: failed_count,
+          total_cost_usd: total_cost,
+          needs_remux: montage_state.is_a?(Hash) && montage_state["status"] == "pending"
+        }
+      rescue => e
+        {id: id, title: id, kind: "Unknown", status: "error", error: e.message, updated_at: File.mtime(state_file).iso8601, asset_count: 0, done_count: 0, pending_count: 0, failed_count: 0, total_cost_usd: 0.0}
+      end
+
+      def detect_kind(dir, state)
+        yamls = Dir.glob(File.join(dir, "*.yaml")).reject { |f| File.basename(f) == ".state.yaml" }
+        unless yamls.empty?
+          spec = YAML.load_file(yamls.first)
+          return spec["kind"] if spec.is_a?(Hash) && spec["kind"]
+        end
+        return "VideoProject" if state["scenes"]
+        return "KidsStory" if state["pages"]
+        return "PowerColon" if state["slides"]
+        return "CharacterImage" if state["image"]
+
+        "Unknown"
+      rescue
+        "Unknown"
+      end
+
+      def detect_primary_media(dir, state, kind)
+        case kind
+        when "VideoProject"
+          mp4 = Dir.glob(File.join(dir, "*.mp4")).first
+          mp4 ? File.basename(mp4) : nil
+        when "CharacterImage"
+          File.exist?(File.join(dir, "character_image.png")) ? "character_image.png" : nil
+        when "PowerColon"
+          File.exist?(File.join(dir, "presentation.html")) ? "presentation.html" : nil
+        end
+      end
+
+      def build_assets(project_id, dir, state, kind)
+        if state["scenes"]
+          state["scenes"].each_with_index.map do |scene, idx|
+            num = scene["scene"]
+            aid = "scene_#{num}"
+            rel = "video/scene_#{num}/video.mp4"
+            build_asset_entry(project_id, dir, aid, idx + 1, "video", "Scene #{num}", scene, rel)
+          end
+        elsif state["pages"]
+          state["pages"].each_with_index.map do |page, idx|
+            num = page["page"]
+            aid = "page_#{num}"
+            rel = "pages/page_#{num}/illustration.png"
+            build_asset_entry(project_id, dir, aid, idx + 1, "image", "Page #{num}", page, rel)
+          end
+        elsif state["slides"]
+          state["slides"].each_with_index.map do |slide, idx|
+            aid = "slide_#{idx}"
+            fname = slide.dig("image", "filename") || "slide_#{format("%02d", idx + 1)}_illustration.png"
+            rel = "assets/#{fname}"
+            build_asset_entry(project_id, dir, aid, idx + 1, "image", slide["title"] || "Slide #{idx + 1}", slide, rel)
+          end
+        elsif state["image"]
+          [build_asset_entry(project_id, dir, "image", 1, "image", "Character Portrait", state["image"], "character_image.png")]
+        else
+          []
+        end
+      end
+
+      def build_music_asset(project_id, dir, state)
+        return nil unless state["background_music"].is_a?(Hash)
+
+        build_asset_entry(project_id, dir, "background_music", 0, "audio", "Background Music", state["background_music"], "audio/background_music.wav")
+      end
+
+      def build_asset_entry(project_id, dir, asset_id, order_pos, media_type, label, item, rel_path)
+        abs_path = File.join(dir, rel_path)
+        has_media = File.exist?(abs_path)
+        is_mock = File.exist?("#{abs_path}.mock")
+        receipt = read_receipt("#{abs_path}.asset.json")
+        prompt_file = File.join(File.dirname(abs_path), "prompt.txt")
+        enhanced_prompt = File.exist?(prompt_file) ? File.read(prompt_file).strip : nil
+
+        eval_score = extract_eval_score(receipt)
+        takes = list_trash_takes(project_id, dir, asset_id, File.basename(rel_path))
+
+        {
+          id: asset_id,
+          position: order_pos,
+          media_type: media_type,
+          label: label,
+          description: item["description"] || item["prompt"] || "",
+          text: item["text"],
+          enhanced_prompt: enhanced_prompt,
+          status: item["status"] || "pending",
+          error: item["error"],
+          operation_id: item["operation_id"],
+          has_media: has_media,
+          is_mock: is_mock,
+          media_url: has_media ? "/media/#{project_id}/#{rel_path}?v=#{File.mtime(abs_path).to_i}" : nil,
+          approved: !!item["approved"],
+          locked: !!item["locked"],
+          poster_time_sec: item["poster_time_sec"],
+          feedback: item["feedback"],
+          feedback_history: item["feedback_history"] || [],
+          eval_score: eval_score,
+          cost_usd: receipt["cost_usd"].to_f,
+          duration_sec: receipt["duration_sec"],
+          model: receipt["model"],
+          trash_takes: takes
+        }
+      end
+
+      def read_receipt(json_path)
+        return {} unless File.exist?(json_path)
+
+        JSON.parse(File.read(json_path))
+      rescue
+        {}
+      end
+
+      def extract_eval_score(receipt)
+        return receipt.dig("eval", "score") if receipt.dig("eval", "score")
+
+        eval_keys = receipt.keys.select { |k| k.start_with?("eval_") }
+        eval_keys.map { |k| receipt.dig(k, "score") }.compact.min
+      end
+
+      def list_trash_takes(project_id, dir, asset_id, filename)
+        trash_root = File.join(dir, ".trash")
+        return [] unless Dir.exist?(trash_root)
+
+        Dir.children(trash_root).sort.reverse.filter_map do |ts_dir|
+          next unless ts_dir.end_with?("_#{asset_id}") || ts_dir.include?("_#{asset_id}_")
+
+          candidate = File.join(trash_root, ts_dir, filename)
+          next unless File.exist?(candidate)
+
+          {
+            id: ts_dir,
+            timestamp: File.mtime(candidate).iso8601,
+            filename: filename,
+            url: "/media/#{project_id}/.trash/#{ts_dir}/#{filename}"
+          }
+        end
+      end
+
+      def find_state_item(state, asset_id)
+        return state["background_music"] if asset_id == "background_music"
+        return state["image"] if asset_id == "image"
+
+        if asset_id.start_with?("scene_") && state["scenes"].is_a?(Array)
+          num = asset_id.split("_").last.to_i
+          return state["scenes"].find { |s| s["scene"] == num }
+        end
+
+        if asset_id.start_with?("page_") && state["pages"].is_a?(Array)
+          num = asset_id.split("_").last.to_i
+          return state["pages"].find { |p| p["page"] == num }
+        end
+
+        if asset_id.start_with?("slide_") && state["slides"].is_a?(Array)
+          idx = asset_id.split("_").last.to_i
+          return state["slides"][idx]
+        end
+
+        nil
+      end
+
+      def artifact_rel_path(asset_id)
+        return "audio/background_music.wav" if asset_id == "background_music"
+        return "character_image.png" if asset_id == "image"
+
+        if asset_id.start_with?("scene_")
+          num = asset_id.split("_").last
+          return "video/scene_#{num}/video.mp4"
+        end
+        if asset_id.start_with?("page_")
+          num = asset_id.split("_").last
+          return "pages/page_#{num}/illustration.png"
+        end
+        nil
+      end
+
+      def resolve_target_via_gemini(state, items, prompt)
+        asset_list = items.map { |i| "ID: #{state["scenes"] ? "scene_#{i["scene"]}" : "page_#{i["page"]}"}, Description: #{i["description"]}" }
+        asset_list << "ID: background_music, Description: Background music for the project" if state["background_music"]
+
+        gemini = Generator::Gemini.new
+        id_prompt = <<~PROMPT
+          Based on the user director feedback: "#{prompt}"
+          Identify which single Asset ID they are referring to from this list:
+          #{asset_list.join("\n")}
+
+          Output ONLY the Asset ID (e.g. 'scene_2' or 'background_music'). If unclear or ambiguous, output 'unknown'.
+        PROMPT
+        resp = gemini.generate(id_prompt)
+        resp[:content].to_s.strip.gsub(/['"`]/, "")
+      rescue
+        "unknown"
+      end
+    end
+  end
+end

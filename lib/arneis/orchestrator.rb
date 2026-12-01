@@ -50,6 +50,7 @@ module Arneis
           if result[:status] == "done"
             puts Rainbow("  ✅ Task #{id} completed polling!").green
             task.status = :done # Update task status directly
+            verify_task(task) if @verify && task.status == :done
             @completed_tasks << id
             @polling_tasks.delete(id)
           elsif result[:status] == "failed"
@@ -104,6 +105,7 @@ module Arneis
                   if result[:status] == "done"
                     puts Rainbow("  ✅ Task #{id} completed polling!").green
                     task.status = :done
+                    verify_task(task) if @verify && task.status == :done
                     @completed_tasks << id
                     @polling_tasks.delete(id)
                     break # Exit polling loop for this task
@@ -157,8 +159,8 @@ module Arneis
 
           break if all_tasks_finished && no_active_fibers && no_polling_fibers
 
-          # 4. Detect deadlocks (optional, but good for debugging)
-          if runnable.empty? && task_fibers.values.all?(&:finished?) && !all_tasks_finished
+          # 4. Detect deadlocks (must also confirm no active polling fibers/tasks)
+          if runnable.empty? && no_active_fibers && no_polling_fibers && @polling_tasks.empty? && !all_tasks_finished
             puts Rainbow("⚠️  Orchestration Deadlock detected! Circular dependencies might exist.").red
             break
           end

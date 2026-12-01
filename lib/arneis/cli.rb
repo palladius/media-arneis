@@ -248,6 +248,8 @@ module Arneis
 
     desc "feedback [FOLDER_PATH] -p, --prompt=PROMPT", "Provide natural language feedback on a specific asset"
     method_option :prompt, type: :string, required: true, aliases: "-p", desc: "Your feedback"
+    method_option :target, type: :string, aliases: "-t", desc: "Explicit target asset ID (e.g., scene_2, page_1, background_music)"
+    method_option :force, type: :boolean, default: false, desc: "Override lock protection on approved assets"
     def feedback(folder_path = nil)
       folder_path = begin
         resolve_media_folder([folder_path], options)
@@ -265,48 +267,70 @@ module Arneis
 
       state_file = File.join(folder_path, ".state.yaml")
       state = YAML.load_file(state_file)
-
-      # 1. Identify which asset the user is talking about
-      puts "  🧠 Gemini identifying target asset..."
-
-      # Build a list of assets for Gemini to choose from
       items = state["scenes"] || state["pages"] || []
-      asset_list = items.map { |i| "ID: #{state["scenes"] ? "scene_#{i["scene"]}" : "page_#{i["page"]}"}, Description: #{i["description"]}" }
-      asset_list << "ID: background_music, Description: Background music for the project"
 
-      gemini = Generator::Gemini.new
-      id_prompt = "Based on the user feedback: '#{options[:prompt]}', identify which Asset ID they are referring to from this list:
+      # 1. Identify which asset the user is talking about (explicit --target skips LLM call)
+      target_id = options[:target]&.strip
+      if target_id.nil? || target_id.empty?
+        puts "  🧠 Gemini identifying target asset..."
+
+        asset_list = items.map { |i| "ID: #{state["scenes"] ? "scene_#{i["scene"]}" : "page_#{i["page"]}"}, Description: #{i["description"]}" }
+        asset_list << "ID: background_music, Description: Background music for the project"
+
+        gemini = Generator::Gemini.new
+        id_prompt = "Based on the user feedback: '#{options[:prompt]}', identify which Asset ID they are referring to from this list:
       #{asset_list.join("\n")}
 
       Output ONLY the Asset ID (e.g., 'scene_1' or 'background_music'). If unclear, output 'unknown'."
 
-      id_resp = gemini.generate(id_prompt)
-      target_id = id_resp[:content].strip.gsub(/['"]/, "")
+        id_resp = gemini.generate(id_prompt)
+        target_id = id_resp[:content].strip.gsub(/['"]/, "")
+      end
 
-      if target_id == "unknown"
+      if target_id == "unknown" || target_id.empty?
         puts Rainbow("  🤔 Gemini couldn't identify the target asset. Please be more specific.").yellow
         return
       end
 
       puts Rainbow("  🎯 Target identified: #{target_id}").green
 
-      # 2. Archive to .trash/
-      trash_dir = File.join(folder_path, ".trash", Time.now.strftime("%Y%m%d_%H%M%S"))
+      # Check lock protection
+      target_obj = if target_id == "background_music"
+        state["background_music"]
+      else
+        num = target_id.split("_").last.to_i
+        items.find { |i| (i["scene"] || i["page"]) == num }
+      end
+
+      if target_obj && target_obj["locked"] && !options[:force]
+        puts Rainbow("  🔒 Target #{target_id} is locked/approved. Unlock it first or pass --force.").yellow
+        return
+      end
+
+      # 2. Archive to .trash/<timestamp>/<target_id>/
+      ts = Time.now.strftime("%Y%m%d_%H%M%S")
+      trash_dir = File.join(folder_path, ".trash", "#{ts}_#{target_id}")
       FileUtils.mkdir_p(trash_dir)
 
       # Identify file paths to trash
       to_trash = []
       if target_id == "background_music"
         to_trash << File.join(folder_path, "audio", "background_music.wav")
+        to_trash << File.join(folder_path, "audio", "background_music.wav.asset.json")
+        to_trash << File.join(folder_path, "audio", "background_music.wav.mock")
       elsif target_id.start_with?("scene_")
         num = target_id.split("_").last
         to_trash << File.join(folder_path, "video", "scene_#{num}", "video.mp4")
         to_trash << File.join(folder_path, "video", "scene_#{num}", "video.mp4.asset.json")
+        to_trash << File.join(folder_path, "video", "scene_#{num}", "video.mp4.mock")
+        to_trash << File.join(folder_path, "video", "scene_#{num}", "prompt.txt")
       elsif target_id.start_with?("page_")
         num = target_id.split("_").last
         to_trash << File.join(folder_path, "pages", "page_#{num}", "illustration.png")
         to_trash << File.join(folder_path, "pages", "page_#{num}", "illustration.png.asset.json")
+        to_trash << File.join(folder_path, "pages", "page_#{num}", "illustration.png.mock")
         to_trash << File.join(folder_path, "pages", "page_#{num}", "story_text.txt")
+        to_trash << File.join(folder_path, "pages", "page_#{num}", "prompt.txt")
       end
 
       to_trash.each do |f|
@@ -316,21 +340,28 @@ module Arneis
         end
       end
 
-      # 3. Update .state.yaml
+      # 3. Update .state.yaml (record feedback + append blog-style feedback_history)
+      history_entry = {"ts" => Time.now.iso8601, "text" => options[:prompt]}
       if target_id == "background_music"
+        state["background_music"] ||= {}
         state["background_music"]["status"] = "pending"
         state["background_music"]["feedback"] = options[:prompt]
-      else
-        num = target_id.split("_").last.to_i
-        item = items.find { |i| (i["scene"] || i["page"]) == num }
-        if item
-          item["status"] = "pending"
-          item["feedback"] = options[:prompt]
-        end
+        state["background_music"]["feedback_history"] ||= []
+        state["background_music"]["feedback_history"] << history_entry
+      elsif target_obj
+        target_obj["status"] = "pending"
+        target_obj["feedback"] = options[:prompt]
+        target_obj["feedback_history"] ||= []
+        target_obj["feedback_history"] << history_entry
       end
 
-      # Also reset final assembly if it exists
-      state["final_story_assembly"]["status"] = "pending" if state["final_story_assembly"]
+      # Reset downstream assembly tasks
+      state["montage"]["status"] = "pending" if state["montage"].is_a?(Hash)
+      state["post_production_gif"]["status"] = "pending" if state["post_production_gif"].is_a?(Hash)
+      state["final_story_assembly"]["status"] = "pending" if state["final_story_assembly"].is_a?(Hash)
+      state.each do |k, v|
+        v["status"] = "pending" if k.start_with?("final_audio_") && v.is_a?(Hash)
+      end
       state["status"] = "in_progress"
 
       File.write(state_file, state.to_yaml)
@@ -366,21 +397,42 @@ module Arneis
       puts "Status: #{status_emoji(state["status"])} #{state["status"]} | Auth: #{Config.auth_method_emoji}"
 
       items = state["scenes"] || state["pages"] || []
-      has_low_scores = items.any? do |item|
+      total_cost = 0.0
+      has_low_scores = false
+
+      items.each do |item|
         num = item["scene"] || item["page"]
+        kind_label = state["scenes"] ? "Scene #{num}" : "Page #{num}"
         item_dir = state["scenes"] ? "video/scene_#{num}" : "pages/page_#{num}"
         artifact_name = state["scenes"] ? "video.mp4" : "illustration.png"
         asset_json = File.join(folder_path, item_dir, "#{artifact_name}.asset.json")
 
+        score_str = ""
         if File.exist?(asset_json)
           asset_data = JSON.parse(File.read(asset_json))
+          total_cost += asset_data["cost_usd"].to_f
           char_evals = asset_data.keys.select { |k| k.start_with?("eval_") }
           min_score = char_evals.map { |k| asset_data.dig(k, "score") }.compact.min
-          min_score && min_score <= 6
-        else
-          false
+          if min_score
+            score_str = " | Eval: #{min_score}/10"
+            has_low_scores = true if min_score <= 6
+          end
         end
+
+        flags = []
+        flags << "👍" if item["approved"]
+        flags << "🔒" if item["locked"]
+        flag_str = flags.empty? ? "" : " #{flags.join}"
+        puts "  #{status_emoji(item["status"])} #{kind_label} (#{item["status"]})#{flag_str}#{score_str}"
       end
+
+      if state["background_music"].is_a?(Hash)
+        puts "  #{status_emoji(state["background_music"]["status"])} Background Music (#{state["background_music"]["status"]})"
+      end
+      if state["montage"].is_a?(Hash)
+        puts "  #{status_emoji(state["montage"]["status"])} Montage (#{state["montage"]["status"]})"
+      end
+      puts format("  💰 Estimated Cost: $%.2f", total_cost) if total_cost > 0
 
       puts ""
       if has_low_scores
@@ -429,8 +481,8 @@ module Arneis
             end
           else
             num = item["scene"] || item["page"]
-            item_dir = state["scenes"] ? "" : "pages/page_#{num}/"
-            artifact_name = state["scenes"] ? "scene_#{num}.mp4" : "illustration.png"
+            item_dir = state["scenes"] ? "video/scene_#{num}" : "pages/page_#{num}"
+            artifact_name = state["scenes"] ? "video.mp4" : "illustration.png"
             artifact_file = File.join(folder_path, item_dir, artifact_name)
 
             if %w[failed done_with_warnings in_progress].include?(item["status"]) || !File.exist?(artifact_file) || File.exist?("#{artifact_file}.mock")
@@ -467,6 +519,61 @@ module Arneis
       puts Rainbow("⚙️ Resuming orchestration...").magenta
       project.process(async: options[:async])
       puts Rainbow("✅ Resume complete!").green
+    end
+
+    desc "remux [FOLDER_PATH]", "Re-assemble final montage deterministically using current scene order ($0 AI cost)"
+    def remux(folder_path = nil)
+      folder_path = begin
+        resolve_media_folder([folder_path], options)
+      rescue
+        nil
+      end
+      folder_path ||= Dir.glob("out/*/").select { |f| File.exist?(File.join(f, ".state.yaml")) }.max_by { |f| File.mtime(f) }
+
+      if folder_path.nil?
+        puts Rainbow("❌ No project folders found. Specify one or set ARNEIS_FOLDER.").red
+        return
+      end
+
+      yaml_files = Dir.glob(File.join(folder_path, "*.yaml")).reject { |f| File.basename(f) == ".state.yaml" }
+      if yaml_files.empty?
+        puts Rainbow("❌ No YAML found in #{folder_path} to remux from").red
+        return
+      end
+
+      project = Arneis.load_project(yaml_files.first)
+      project.instance_variable_set(:@output_path, folder_path)
+      if project.respond_to?(:remux!)
+        res = project.remux!(dryrun: Config.dryrun?)
+        if res[:success]
+          puts Rainbow("✅ Remux complete: #{res[:output]}").green
+        else
+          puts Rainbow("❌ Remux failed: #{res[:error]}").red
+        end
+      else
+        puts Rainbow("⚠️ Project kind #{project.class} does not support remux!").yellow
+      end
+    end
+
+    desc "serve", "Launch Arneis Studio local web UI (Sinatra + Puma + SSE)"
+    method_option :port, type: :numeric, default: 4567, aliases: "-p", desc: "Port to listen on"
+    method_option :host, type: :string, default: "127.0.0.1", desc: "Bind host"
+    method_option :out_dir, type: :string, default: "out", desc: "Directory containing media project outputs"
+    method_option :open, type: :boolean, default: false, desc: "Open browser automatically"
+    def serve
+      require_relative "web/server"
+      url = "http://#{options[:host]}:#{options[:port]}"
+      puts Rainbow("🍷 Starting Arneis Studio v#{Arneis::VERSION} at #{url} (out_dir: #{options[:out_dir]})").green.bold
+      Arneis::Web::Server.set(:out_dir, File.expand_path(options[:out_dir]))
+      Arneis::Web::Server.set(:bind, options[:host])
+      Arneis::Web::Server.set(:port, options[:port])
+      if options[:open]
+        Thread.new do
+          sleep 1
+          open_file(url)
+        end
+      end
+      Arneis::Web::Server.run!
     end
 
     desc "redo [FOLDER_PATH]", "Automatically reset and retry tasks with scores below the threshold"

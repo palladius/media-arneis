@@ -52,6 +52,9 @@ module Arneis
           mime_type = case ext
           when "wav" then "audio/wav"
           when "mp3" then "audio/mpeg"
+          when "webm" then "audio/webm"
+          when "ogg", "opus" then "audio/ogg"
+          when "m4a", "mp4" then "audio/mp4"
           else "audio/wav"
           end
           parts << {inline_data: {mime_type: mime_type, data: Base64.strict_encode64(File.read(aud_path))}}

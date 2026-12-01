@@ -79,16 +79,23 @@ module Arneis
 
     def consistency_images
       if id == "riccardo"
-        # Using the superior images from nano-banana-ricc skill
-        base = "/home/riccardo/.gemini/extensions/palladius-public-goodies/skills/nano-banana-ricc/assets/riccardo/"
-        return [
-          "#{base}ricc-pineapple-pizza.png",
-          "#{base}riccardosouthafrica.png",
-          "#{base}ricc-za-lake.png",
-          "#{base}ricc-za-view-with-kids.png",
-          "#{base}ricc-za-wine-tasting.png",
-          "#{base}ricc-google-switzerland.png"
-        ].select { |f| File.exist?(f) }
+        # Check portable skill asset paths first, then fall back to local character folder
+        candidate_bases = [
+          File.expand_path("~/.gemini/config/skills/nano-banana-ricc/assets/riccardo"),
+          File.expand_path("~/.gemini/extensions/palladius-public-goodies/skills/nano-banana-ricc/assets/riccardo")
+        ]
+        ricc_files = %w[
+          ricc-pineapple-pizza.png
+          riccardosouthafrica.png
+          ricc-za-lake.png
+          ricc-za-view-with-kids.png
+          ricc-za-wine-tasting.png
+          ricc-google-switzerland.png
+        ]
+        candidate_bases.each do |base|
+          found = ricc_files.map { |f| File.join(base, f) }.select { |f| File.exist?(f) }
+          return found unless found.empty?
+        end
       end
 
       return [] unless @consistency_images_dir

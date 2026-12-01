@@ -74,20 +74,18 @@ def main():
         generate_audio=True,
     )
 
-    # Note: For image-to-video, some models expect the image in the content parts
-    contents = [args.prompt]
+    generate_kwargs = {
+        "model": args.model,
+        "prompt": args.prompt,
+        "config": config,
+    }
     if args.image and os.path.exists(args.image):
         print(f"👤 Using reference image: {args.image}", file=sys.stderr)
-        with open(args.image, "rb") as f:
-            contents.append(types.Part.from_bytes(data=f.read(), mime_type="image/png"))
+        generate_kwargs["image"] = types.Image.from_file(location=args.image)
 
     try:
-        # Correct SDK call: generate_videos
-        operation = client.models.generate_videos(
-            model=args.model,
-            prompt=args.prompt,
-            config=config
-        )
+        # Correct SDK call: generate_videos (supports both text-to-video and image-to-video)
+        operation = client.models.generate_videos(**generate_kwargs)
 
         # In some versions, operation might be a string (name) or an object
         op_name = getattr(operation, 'name', operation)

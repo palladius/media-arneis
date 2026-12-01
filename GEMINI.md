@@ -58,7 +58,7 @@ Ensure to ask Acceptance Criteria before starting the coding. After a track is d
 ## Ruby
 
 * Use async. Read these docs from Carmine Paolino: https://rubyllm.com/async/ and https://paolino.me/async-ruby-is-the-future/
-* **IMPORTANT**: Use Ruby 3.2.x (e.g., 3.2.11) via `rbenv`. Higher versions (like 4.0.x) are currently incompatible with the `Gemfile` constraints.
+* **IMPORTANT**: Use Ruby `>= 3.4.5` via `rbenv`. Older versions (`< 3.4.5`) are no longer supported by the `Gemfile`.
 * Always use `bundle exec` when running scripts to ensure the correct environment.
 
 

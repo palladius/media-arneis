@@ -105,7 +105,7 @@ module Arneis
       page_task_ids = []
 
       # 1. Page Tasks
-      @pages.each do |page|
+      persisted_pages.each do |page|
         page_id = "page_#{page["page"]}"
         page_task_ids << page_id
         image_output = File.join(@output_path, "pages", "page_#{page["page"]}", "illustration.png")
@@ -126,6 +126,12 @@ module Arneis
           character_prompt = @character ? @character.prompt_context : ""
           full_prompt = "#{character_prompt} #{page["description"]}"
 
+          feedback_text = latest_feedback_for(state_page)
+          if feedback_text
+            puts Rainbow("  💬 [FEEDBACK] Applying director feedback to Page #{page["page"]}: #{feedback_text}").cyan
+            full_prompt += "\n\nCRITICAL DIRECTOR FEEDBACK (MUST APPLY): #{feedback_text}"
+          end
+
           system_instruction = "You are an expert Image Prompt Engineer. Enhance the user's children's story prompt to be highly descriptive, artistic, and suitable for high-quality image generation. Output ONLY the enhanced prompt, no conversational filler, no options, no preamble."
           enhancement = gemini_generator.generate("Enhance this children's story illustration prompt: #{full_prompt}", system_instruction: system_instruction)
           enhanced_prompt = enhancement[:content]
@@ -134,7 +140,8 @@ module Arneis
           # ENRICH NARRATIVE
           puts Rainbow("  📝 [GEMINI] Enriching narrative for Page #{page["page"]}...").magenta
           narrative_instruction = "You are a professional children's book author. Your task is to expand the provided 'one-sentence' story beat into a beautiful, engaging, and detailed chapter for a kids' storybook. Aim for a substantial length (roughly 500-1000 words) with vivid descriptions, dialogue, and a magical, adventurous tone. Output ONLY the story text."
-          narrative_resp = gemini_generator.generate(page["text"], system_instruction: narrative_instruction)
+          narrative_input = feedback_text ? "#{page["text"]}\n\nDirector feedback to incorporate: #{feedback_text}" : page["text"]
+          narrative_resp = gemini_generator.generate(narrative_input, system_instruction: narrative_instruction)
           enriched_text = narrative_resp[:content]
           File.write(File.join(page_dir, "story_text.txt"), enriched_text)
 
@@ -216,7 +223,35 @@ module Arneis
       update_status("done")
     end
 
+    def primary_artifact
+      File.join(@output_path, "STORY.md")
+    end
+
     private
+
+    def persisted_pages
+      state_file = File.join(File.expand_path(@output_path), ".state.yaml")
+      return @pages unless File.exist?(state_file)
+
+      state = YAML.load_file(state_file)
+      state["pages"].is_a?(Array) && !state["pages"].empty? ? state["pages"] : @pages
+    rescue
+      @pages
+    end
+
+    def latest_feedback_for(item_state)
+      return nil unless item_state.is_a?(Hash)
+
+      fb = item_state["feedback"].to_s.strip
+      return fb unless fb.empty?
+
+      history = item_state["feedback_history"]
+      if history.is_a?(Array) && !history.empty?
+        last = history.last
+        return last.is_a?(Hash) ? last["text"].to_s.strip : last.to_s.strip
+      end
+      nil
+    end
 
     def generate_final_story
       content = "# #{@story_title}
@@ -239,7 +274,7 @@ module Arneis
         end
       end
 
-      @pages.each do |page|
+      persisted_pages.each do |page|
         num = page["page"]
         image_rel_path = "pages/page_#{num}/illustration.png"
         text_file = File.join(@output_path, "pages", "page_#{num}", "story_text.txt")
@@ -269,8 +304,8 @@ module Arneis
       FileUtils.mkdir_p(audio_dir)
       final_output = File.join(audio_dir, "final_story_#{lang}.wav")
 
-      # Collect all page audio files
-      audio_files = @pages.map do |page|
+      # Collect all page audio files in persisted order
+      audio_files = persisted_pages.map do |page|
         File.join(@output_path, "pages", "page_#{page["page"]}", "audio_#{lang}.wav")
       end
 
@@ -387,10 +422,6 @@ module Arneis
         state["status"] = status
         File.write(state_file, state.to_yaml)
       end
-    end
-
-    def primary_artifact # Added by main
-      File.join(@output_path, "STORY.md")
     end
   end
 end

@@ -58,7 +58,7 @@ module Arneis
             t_err.join
             t_out.join
 
-            success = wait_thr.value.success? if success.nil?
+            success = wait_thr.value.success? unless success
           end
 
           if success && File.exist?(output_file)

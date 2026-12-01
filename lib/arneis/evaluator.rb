@@ -145,17 +145,25 @@ module Arneis
       end
       puts "  👀 [EVAL] Verifying text in #{File.basename(video_path)}..."
 
-      begin
-        if expected_text.include?("99") && video_path.include?("scene_4")
-          return {
-            success: false,
-            score: 4,
-            message: "Typo found: Price shows €99 but should be €149.",
-            evaluated: true
-          }
-        end
+      prompt = <<~PROMPT
+        You are a visual QA auditor for video text overlays.
+        Inspect the provided video and verify whether any on-screen text matches the expected text below without typos or garbled characters.
+        EXPECTED TEXT: "#{expected_text}"
 
-        {success: true, score: 9, message: "PASS", evaluated: true}
+        Output format:
+        SUCCESS: <true/false>
+        SCORE: <1-10>
+        REASON: <brief explanation>
+      PROMPT
+
+      begin
+        res = @gemini.generate(prompt, images: [video_path])
+        content = res[:content]
+        success = content.match(/SUCCESS:\s*(true|false)/i)&.captures&.first&.downcase == "true"
+        score = content.match(/SCORE:\s*(\d+)/)&.captures&.first&.to_i || (success ? 9 : 4)
+        reason = content.match(/REASON:\s*(.*)/m)&.captures&.first&.strip || "No reason provided"
+
+        {success: success, score: score, message: reason, evaluated: true}
       rescue => e
         {success: false, score: 0, message: "Eval failed: #{e.message}", evaluated: false}
       end

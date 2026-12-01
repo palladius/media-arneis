@@ -19,9 +19,8 @@ module Arneis
         receipt = AssetReceipt.new(asset_id: asset_id || "music_#{Time.now.to_i}", model: @model, prompt: prompt)
         start_time = Time.now
 
-        # Call Lyria script (uv run)
-        escaped_prompt = prompt.gsub('"', '\"').gsub("`", '\`').gsub("$", '\$')
-        cmd = "uv run util/generate_music.py --prompt \"#{escaped_prompt}\" -o #{output_file}"
+        # Call Lyria script (uv run) using safe argument array
+        cmd_args = ["uv", "run", "util/generate_music.py", "--prompt", prompt.to_s, "-o", output_file]
 
         env = {
           "GOOGLE_CLOUD_PROJECT" => Config.google_cloud_project,
@@ -30,7 +29,7 @@ module Arneis
 
         begin
           success = false
-          Open3.popen3(env, cmd) do |stdin, stdout, stderr, wait_thr|
+          Open3.popen3(env, *cmd_args) do |stdin, stdout, stderr, wait_thr|
             stdin.close
 
             # Print stderr to show progress
@@ -53,7 +52,7 @@ module Arneis
 
             t_err.join
             t_out.join
-            success = wait_thr.value.success? if success.nil?
+            success = wait_thr.value.success? unless success
           end
 
           if success && File.exist?(output_file)
