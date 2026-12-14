@@ -59,7 +59,7 @@ module Arneis
         return nil unless File.exist?(state_file)
 
         state = YAML.load_file(state_file)
-        @eta_cache = nil
+        expire_eta_cache_if_old
         kind = detect_kind(dir, state)
         assets = build_assets(project_id, dir, state, kind)
         total_cost = assets.sum { |a| a[:cost_usd].to_f }.round(4)
@@ -499,6 +499,7 @@ module Arneis
       # (from .state.yaml started_at/finished_at and *.asset.json duration_sec), default 60s.
       def model_eta_stats(model)
         @eta_cache ||= build_eta_cache
+        @eta_cache_at ||= Time.now
         samples = @eta_cache[model] || []
         return {eta_sec: DEFAULT_ETA_SEC, samples: 0} if samples.empty?
 
@@ -529,6 +530,16 @@ module Arneis
           next
         end
         cache
+      end
+
+      ETA_CACHE_TTL_SEC = 60
+
+      # The ETA stats glob every project in out/: recompute at most once a minute, not on every SSE poll.
+      def expire_eta_cache_if_old
+        return unless @eta_cache_at && Time.now - @eta_cache_at > ETA_CACHE_TTL_SEC
+
+        @eta_cache = nil
+        @eta_cache_at = nil
       end
 
       def read_receipt(json_path)

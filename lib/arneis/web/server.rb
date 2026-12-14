@@ -8,6 +8,79 @@ require_relative "project_store"
 
 module Arneis
   module Web
+    # Server-Sent Events body for one client. Puma calls #each in its request thread.
+    class SseBody
+      HEARTBEAT_SEC = 10
+      POLL_SEC = 0.5
+      MAX_LIFETIME_SEC = 30 * 60 # EventSource reconnects transparently
+
+      def initialize(project_id, state_file, store, runner)
+        @project_id = project_id
+        @state_file = state_file
+        @store = store
+        @runner = runner
+        @queue = Queue.new
+      end
+
+      def each
+        @runner.subscribe(@project_id, @queue)
+        last_sig = nil
+        emit_state = lambda do
+          snap = @store.get_project(@project_id)
+          return unless snap
+
+          snap[:job] = @runner.status(@project_id)
+          sig = Server.state_signature(snap)
+          return if sig == last_sig
+
+          last_sig = sig
+          yield "event: state\ndata: #{JSON.generate(snap)}\n\n"
+        end
+
+        yield "retry: 3000\n\n"
+        emit_state.call
+        last_mtime = file_mtime
+        last_beat = started = Time.now
+
+        loop do
+          until @queue.empty?
+            ev = @queue.pop(true)
+            yield "event: #{ev[:type]}\ndata: #{JSON.generate(ev)}\n\n"
+            emit_state.call if %w[job_started job_finished].include?(ev[:type])
+          end
+
+          cur = file_mtime
+          if cur != last_mtime
+            last_mtime = cur
+            emit_state.call
+          end
+
+          now = Time.now
+          if now - last_beat >= HEARTBEAT_SEC
+            yield ": ping\n\n" # write fails fast when the browser tab is gone
+            last_beat = now
+          end
+          break if now - started > MAX_LIFETIME_SEC
+
+          sleep POLL_SEC
+        end
+      rescue => e # IOError, EPIPE, ECONNRESET, Puma::ConnectionError: client went away
+        warn "[SSE] #{@project_id} stream closed: #{e.class}" if ENV["ARNEIS_SSE_DEBUG"]
+      ensure
+        @runner.unsubscribe(@project_id, @queue)
+      end
+
+      def close
+        @runner.unsubscribe(@project_id, @queue)
+      end
+
+      private
+
+      def file_mtime
+        File.exist?(@state_file) ? File.mtime(@state_file).to_f : 0.0
+      end
+    end
+
     # Arneis Studio — Lightweight Sinatra + Puma + SSE web frontend piggybacking on arnectl.
     class Server < Sinatra::Base
       set :public_folder, File.expand_path("public", __dir__)
@@ -151,62 +224,11 @@ module Arneis
         headers "Cache-Control" => "no-cache", "Connection" => "keep-alive", "X-Accel-Buffering" => "no"
 
         state_file = File.join(proj_dir, ".state.yaml")
-        queue = Queue.new
-        runner = self.class.job_runner
-        store = self.class.store
-        runner.subscribe(project_id, queue)
-
-        stream(:keep_open) do |out|
-          out.callback { runner.unsubscribe(project_id, queue) }
-          out.errback { runner.unsubscribe(project_id, queue) }
-
-          # Only emit a `state` event when the project actually changed vs the last one sent on THIS stream
-          # (ignores volatile fields: file mtime and the ever-growing job log buffer, which flows via `log` events).
-          last_sig = nil
-          emit_state = lambda do
-            snap = store.get_project(project_id)
-            snap[:job] = runner.status(project_id) if snap
-            sig = self.class.state_signature(snap)
-            next if sig == last_sig
-
-            last_sig = sig
-            out << "event: state\ndata: #{JSON.generate(snap)}\n\n"
-          end
-
-          # Initial snapshot
-          emit_state.call
-
-          last_mtime = File.exist?(state_file) ? File.mtime(state_file).to_f : 0.0
-
-          Thread.new do
-            loop do
-              break if out.closed?
-
-              # Drain queued job log/events
-              until queue.empty?
-                ev = queue.pop(true)
-                out << "event: #{ev[:type]}\ndata: #{JSON.generate(ev)}\n\n"
-                emit_state.call if %w[job_started job_finished].include?(ev[:type])
-              end
-
-              # Detect .state.yaml updates on disk
-              if File.exist?(state_file)
-                cur_mtime = File.mtime(state_file).to_f
-                if cur_mtime != last_mtime
-                  last_mtime = cur_mtime
-                  emit_state.call
-                end
-              end
-
-              sleep 0.5
-            end
-          rescue IOError, Errno::EPIPE, Errno::ECONNRESET, Puma::ConnectionError
-            # Client disconnected
-          ensure
-            runner.unsubscribe(project_id, queue)
-            out.close unless out.closed?
-          end
-        end
+        # Plain Rack streaming body: runs inside the Puma request thread (no extra Thread per client),
+        # sends a heartbeat so dead clients are detected, and exits on the first write error.
+        # The previous Sinatra `stream(:keep_open)` + Thread.new loop leaked thousands of threads
+        # (7920 after 6 min), saturating the GVL and making 5 MB video downloads take 24 s.
+        SseBody.new(project_id, state_file, self.class.store, self.class.job_runner)
       end
 
       # --- Secure Media Serving (with Rack Range / 206 support for video seeking) ---
