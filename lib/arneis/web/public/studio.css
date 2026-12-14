@@ -508,6 +508,44 @@ svg.icon {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.media-error {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+  background: var(--bad-bg);
+  border: 1px solid var(--bad-border);
+  color: var(--bad);
+}
+.media-error-msg {
+  font-size: 11px;
+  color: var(--text-muted);
+  max-height: 72px;
+  overflow-y: auto;
+  word-break: break-word;
+}
+.eta-wrap { width: 80%; display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.eta-bar { width: 100%; height: 6px; background: rgba(148, 163, 184, 0.18); border-radius: 4px; overflow: hidden; }
+.eta-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.9s linear; }
+.eta-fill--over { background: var(--warn); }
+.eta-label { font-size: 11px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.model-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.model-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-track);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.model-eta { font-size: 10.5px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
 .card-body {
   padding: 10px 12px;
   display: flex;

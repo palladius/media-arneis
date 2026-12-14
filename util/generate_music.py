@@ -21,8 +21,15 @@ def main():
     
     args = parser.parse_args()
 
-    # Determine project and region from environment
-    client = genai.Client(vertexai=False) # Use Generative Language API
+    # Use Generative Language API when GEMINI_API_KEY is present, otherwise Vertex AI ADC
+    if os.getenv("GEMINI_API_KEY"):
+        client = genai.Client(vertexai=False)
+    else:
+        client = genai.Client(
+            vertexai=True,
+            project=os.getenv("GOOGLE_CLOUD_PROJECT"),
+            location=os.getenv("GOOGLE_CLOUD_REGION", "us-central1"),
+        )
     model_name = os.environ.get("ARNEIS_LYRIA_CLIP_MODEL", "lyria-3-clip-preview")
 
     print(f"🎸 Generating music for prompt: '{args.prompt}'...", file=sys.stderr)

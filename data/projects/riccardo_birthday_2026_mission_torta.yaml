@@ -1,0 +1,41 @@
+apiVersion: media-arneis.palladius.it/v1
+kind: VideoProject
+metadata:
+  name: riccardo-birthday-filo-02
+  template: VideoProject
+spec:
+  project_title: "MISSION: NEBBIA A FILO (ARGENTA) (Trailer IT — Heist + Mr. Bean)"
+  output_filename: "filo_02_mission_nebbia_it.mp4"
+  scenes:
+    - scene: 1
+      description: >
+        8-second over-the-top Hollywood heist trailer opening. Departure board
+        at New York JFK airport dramatically flipping letters to "DESTINATION:
+        FILO (ARGENTA) - VISIBILITY 2 METERS". Stylish friends in sunglasses
+        sprint to the gate with glowing birthday gift briefcases. Deep Italian
+        trailer voiceover: "QUEST'ANNO... la missione più folle del secolo!"
+    - scene: 2
+      description: >
+        8-second surreal superhero-in-the-fog gag. A red-and-blue acrobatic
+        web-swinging superhero rockets out of New York on a swinging vine-web
+        with heroic music, lands heroically in a three-point stance... in a
+        muddy foggy country ditch right under an Italian white town sign reading
+        "FILO (Argenta)" surrounded by infinite white fog. A passing local
+        cyclist rings a bicycle bell and rides calmly into the mist.
+    - scene: 3
+      description: >
+        8-second Mr. Bean 007-sfigato contrast. Friends navigate the infinite
+        white fog of Filo d'Argenta with flashlights and night-vision goggles
+        shouting "Dov'è la cena?!" Cut to the clean-shaven, slightly chubby
+        Italian birthday hero calmly inside the warm trattoria trying clumsily
+        like Mr. Bean to tie a napkin around his neck while balancing a glass of
+        Sangiovese wine without spilling a drop.
+    - scene: 4
+      description: >
+        8-second blockbuster cheesy finale. Golden confetti and sparklers burst
+        around a massive birthday cake as friends from afar burst through the
+        foggy trattoria door cheering "TANTI AUGURI!" The clean-shaven hero
+        raises his wine glass with a proud Mr. Bean grin. Deep Italian
+        voiceover: "NESSUNA NEBBIA LI FERMERÀ! FILO D'ARGENTA... ARRIVIAMO!"
+  background_music:
+    prompt: "Over-the-top 90s Hollywood heist-action trailer orchestral score with funky spy bassline, brass stabs, comedic pauses, and festive brass climax"

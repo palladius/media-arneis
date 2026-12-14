@@ -1,0 +1,47 @@
+apiVersion: media-arneis.palladius.it/v1
+kind: VideoProject
+metadata:
+  name: riccardo-birthday-filo-01
+  template: VideoProject
+spec:
+  project_title: "JFK -> FILO (ARGENTA): Operazione Nebbia (Trailer IT — 4x8s)"
+  output_filename: "filo_01_jfk_nebbia_it.mp4"
+  scenes:
+    - scene: 1
+      description: >
+        8-second cheesy 90s American action-movie trailer opening in Italian.
+        Massive Boeing jumbo jet taking off dramatically from New York JFK
+        skyline at sunset with booming orchestral bass. Hard cut to the exact
+        same huge jumbo jet absurdly touching down on a tiny rural country
+        airstrip buried in infinite thick white Pianura Padana fog beside a
+        weathered Italian road sign reading "AEROPORTO DI FILO (Argenta)".
+        Deep Italian trailer voiceover: "QUEST'ANNO... da New York... dritti
+        a Filo d'Argenta!"
+    - scene: 2
+      description: >
+        8-second hilarious superhero action parody. A masked acrobatic hero in a
+        red-and-blue webbed suit swings off a Manhattan skyscraper on a long
+        web-vine, launches into an epic slow-motion leap over the ocean, and
+        plops comedically straight into an endless wall of dense white Italian
+        fog next to a white town-limit road sign clearly reading "FILO (Argenta)"
+        with flat foggy cornfields behind him. He wipes fog off his visor looking
+        totally confused.
+    - scene: 3
+      description: >
+        8-second Tom Cruise / 007-sfigato Mr. Bean parody. Dramatic spy drums as
+        a silhouetted stuntman leaps off a skyscraper—record-scratch hard cut to
+        reality: a friendly, slightly chubby, clean-shaven Italian man in a
+        yellow polo shirt lounging lazily at a rustic trattoria table in Filo
+        d'Argenta, swirling a glass of red wine and doing absolutely nothing
+        while friends emerge from the thick white fog carrying gifts shouting
+        in Italian "Finalmente ti abbiamo trovato!"
+    - scene: 4
+      description: >
+        8-second explosive cheesy trailer finale inside a warm cozy Emilia-
+        Romagna trattoria while thick fog glows outside the windows. Friends
+        from New York and Italy clink prosecco glasses around a sparkling
+        birthday cake shouting "BUON COMPLEANNO!" The clean-shaven 007-sfigato
+        hero gives a solemn Mr. Bean double thumbs-up with his wine glass. Deep
+        Italian voiceover: "UN COMPLEANNO... NELLA NEBBIA! SOLO A FILO D'ARGENTA!"
+  background_music:
+    prompt: "Cheesy 90s Hollywood action-spy movie trailer score with huge brass braaams, comedic record-scratch pauses, and a joyful festive finale"

@@ -59,6 +59,7 @@ module Arneis
         return nil unless File.exist?(state_file)
 
         state = YAML.load_file(state_file)
+        @eta_cache = nil
         kind = detect_kind(dir, state)
         assets = build_assets(project_id, dir, state, kind)
         total_cost = assets.sum { |a| a[:cost_usd].to_f }.round(4)
@@ -323,6 +324,8 @@ module Arneis
 
         eval_score = extract_eval_score(receipt)
         takes = list_trash_takes(project_id, dir, asset_id, File.basename(rel_path))
+        model = item["model"] || receipt["model"] || default_model_for(media_type)
+        eta = model_eta_stats(model)
 
         {
           id: asset_id,
@@ -346,9 +349,61 @@ module Arneis
           eval_score: eval_score,
           cost_usd: receipt["cost_usd"].to_f,
           duration_sec: receipt["duration_sec"],
-          model: receipt["model"],
+          model: model,
+          started_at: item["started_at"],
+          finished_at: item["finished_at"],
+          eta_sec: eta[:eta_sec],
+          eta_samples: eta[:samples],
           trash_takes: takes
         }
+      end
+
+      DEFAULT_ETA_SEC = 60
+
+      def default_model_for(media_type)
+        case media_type
+        when "video" then Arneis::Models::VEO_DEFAULT
+        when "image" then Arneis::Models::IMAGEN_DEFAULT
+        when "audio" then Arneis::Models::LYRIA_CLIP
+        end
+      rescue NameError
+        nil
+      end
+
+      # Self-calibrating ETA: median of past successful generation durations per model
+      # (from .state.yaml started_at/finished_at and *.asset.json duration_sec), default 60s.
+      def model_eta_stats(model)
+        @eta_cache ||= build_eta_cache
+        samples = @eta_cache[model] || []
+        return {eta_sec: DEFAULT_ETA_SEC, samples: 0} if samples.empty?
+
+        sorted = samples.sort
+        {eta_sec: sorted[sorted.size / 2].round, samples: samples.size}
+      end
+
+      def build_eta_cache
+        cache = Hash.new { |h, k| h[k] = [] }
+        Dir.glob(File.join(@out_dir, "*", ".state.yaml")).each do |sf|
+          st = YAML.load_file(sf)
+          (Array(st["scenes"]) + Array(st["pages"])).each do |entry|
+            next unless entry.is_a?(Hash) && %w[done verified done_with_warnings].include?(entry["status"])
+            next unless entry["model"] && entry["started_at"] && entry["finished_at"]
+
+            dur = Time.parse(entry["finished_at"].to_s) - Time.parse(entry["started_at"].to_s)
+            cache[entry["model"]] << dur if dur.positive? && dur < 3600
+          end
+        rescue
+          next
+        end
+        Dir.glob(File.join(@out_dir, "*", "**", "*.asset.json")).each do |jf|
+          r = JSON.parse(File.read(jf))
+          next unless r["status"] == "done" && r["model"] && r["duration_sec"].to_f.positive?
+
+          cache[r["model"]] << r["duration_sec"].to_f
+        rescue
+          next
+        end
+        cache
       end
 
       def read_receipt(json_path)

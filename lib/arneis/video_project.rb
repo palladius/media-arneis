@@ -137,6 +137,7 @@ module Arneis
           end
 
           update_scene_status(scene["scene"], "in_progress")
+          begin
 
           prompt_request = "Enhance this video scene description: #{scene["description"]}"
           feedback_text = latest_feedback_for(state_scene)
@@ -145,7 +146,8 @@ module Arneis
             prompt_request += "\n\nCRITICAL DIRECTOR FEEDBACK (MUST APPLY): #{feedback_text}"
           end
 
-          enhancement = gemini_generator.generate(prompt_request)
+          enhance_instruction = "You are an expert video prompt engineer for Veo. Rewrite the scene into ONE single, vivid, cinematic video prompt (max ~120 words). Output ONLY that prompt: no options, no headings, no markdown, no preamble."
+          enhancement = gemini_generator.generate(prompt_request, system_instruction: enhance_instruction)
           enhanced_prompt = enhancement[:content]
           File.write(File.join(scene_dir, "prompt.txt"), enhanced_prompt)
 
@@ -160,6 +162,11 @@ module Arneis
           else
             update_scene_status(scene["scene"], "failed", "Generation failed")
             {status: "failed", message: "Generation failed"} # Return failed status
+          end
+          rescue => e
+            # Never leave a card stuck in in_progress: persist the failure so the UI stops spinning
+            update_scene_status(scene["scene"], "failed", Config.sanitize(e.message.to_s.lines.first(3).join.strip))
+            raise e
           end
         end
       end
@@ -178,8 +185,13 @@ module Arneis
             music_fb = latest_feedback_for(music_state)
             music_prompt = "#{music_prompt}. Director feedback: #{music_fb}" if music_fb
 
-            lyria_generator.generate(music_prompt, music_output, asset_id: "Project.music")
-            update_task_status("background_music", "done")
+            begin
+              lyria_generator.generate(music_prompt, music_output, asset_id: "Project.music")
+              update_task_status("background_music", "done")
+            rescue => e
+              update_task_status("background_music", "failed", Config.sanitize(e.message.to_s.lines.first(3).join.strip))
+              raise e
+            end
           end
         end
         scene_task_ids << music_id
@@ -214,7 +226,7 @@ module Arneis
       end
 
       orchestrator.run
-      update_project_status("done")
+      update_project_status(final_project_status)
     end
 
     def remux!(dryrun: false)
@@ -308,15 +320,30 @@ module Arneis
       nil
     end
 
-    def update_task_status(task_key, status)
+    def update_task_status(task_key, status, error_msg = nil)
       task_key = task_key.to_s
       @mutex.synchronize do
         state_file = File.join(File.expand_path(@output_path), ".state.yaml")
         state = YAML.load_file(state_file)
         state[task_key] ||= {}
         state[task_key]["status"] = status
+        if status == "in_progress"
+          state[task_key]["started_at"] = Time.now.iso8601
+          state[task_key].delete("error")
+        end
+        state[task_key]["error"] = error_msg if error_msg
         File.write(state_file, state.to_yaml)
       end
+    end
+
+    def final_project_status
+      state = YAML.load_file(File.join(File.expand_path(@output_path), ".state.yaml"))
+      statuses = (state["scenes"] || []).map { |s| s["status"] }
+      statuses << state.dig("background_music", "status") if state["background_music"].is_a?(Hash)
+      statuses << state.dig("montage", "status") if state["montage"].is_a?(Hash)
+      statuses.include?("failed") ? "failed" : "done"
+    rescue
+      "done"
     end
 
     def validate_scene(scene, veo_output)
@@ -336,6 +363,12 @@ module Arneis
         scene = state["scenes"].find { |s| s["scene"] == scene_num }
         if scene
           scene["status"] = status
+          if status == "in_progress"
+            scene["started_at"] = Time.now.iso8601
+            scene["model"] = Models::VEO_DEFAULT
+            scene.delete("error")
+          end
+          scene["finished_at"] = Time.now.iso8601 if %w[done verified failed].include?(status)
           scene["error"] = error_msg if error_msg
           scene["operation_id"] = operation_id if operation_id
         end

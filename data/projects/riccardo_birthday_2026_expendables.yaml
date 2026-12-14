@@ -1,0 +1,39 @@
+apiVersion: media-arneis.palladius.it/v1
+kind: VideoProject
+metadata:
+  name: riccardo-birthday-filo-03
+  template: VideoProject
+spec:
+  project_title: "AGENTE 00-VINO A FILO (ARGENTA) (Trailer IT — 007 Parody)"
+  output_filename: "filo_03_00vino_argenta_it.mp4"
+  scenes:
+    - scene: 1
+      description: >
+        8-second cheesy spy-action trailer opening. A colossal supersonic jet
+        roars out of Manhattan clouds and absurdly parks beside a tractor in
+        endless white Italian fog in front of a wooden shack sign reading
+        "FILO (Argenta) INTERNATIONAL AIRPORT". Deep Italian trailer voiceover:
+        "QUEST'ANNO... tutti i voli portano in un solo posto!"
+    - scene: 2
+      description: >
+        8-second Tom Cruise skyscraper-jump parody vs reality. Heroic silhouette
+        leaping off a New York skyscraper with fireballs—record-scratch cut to a
+        friendly, slightly chubby, clean-shaven Italian man in a yellow polo
+        shirt stepping lazily off a 15-centimeter doorstep in Filo d'Argenta
+        holding a full glass of red wine, completely relaxed in the infinite fog.
+    - scene: 3
+      description: >
+        8-second comedic superhero arrival. A red-and-blue masked web-swinger
+        soars across the Atlantic on a web-vine, shoots a web into the empty
+        fog of Filo d'Argenta with nothing tall to attach to, and gently lands
+        next to the white road sign "FILO (Argenta)", shrugging like Mr. Bean as
+        friends walk past laughing in Italian "Benvenuto nella nebbia!"
+    - scene: 4
+      description: >
+        8-second explosive celebratory trailer finale. Warm golden trattoria
+        lights glowing through the fog, friends from Italy and abroad clinking
+        glasses around a giant birthday cake shouting "BUON COMPLEANNO LEGGENDA!"
+        Clean-shaven protagonist winks like a clumsy James Bond over his wine.
+        Deep Italian voiceover: "AGENTE 00-VINO... PROSSIMAMENTE A FILO D'ARGENTA!"
+  background_music:
+    prompt: "Bombastic 90s spy-action Hollywood trailer anthem with James Bond electric guitar, dramatic brass braaams, comedic stops, and a joyful Italian party finale"

@@ -121,6 +121,7 @@ module Arneis
           FileUtils.mkdir_p(page_dir)
 
           update_page_status(page["page"], "in_progress")
+          begin
 
           # Use Character to enhance the prompt
           character_prompt = @character ? @character.prompt_context : ""
@@ -167,6 +168,10 @@ module Arneis
             validate_page(page, image_output)
           else
             update_page_status(page["page"], "failed", "Generation failed")
+          end
+          rescue => e
+            update_page_status(page["page"], "failed", Config.sanitize(e.message.to_s.lines.first(3).join.strip))
+            raise e
           end
         end
       end
@@ -409,6 +414,12 @@ module Arneis
         page = state["pages"].find { |p| p["page"] == page_num }
         if page
           page["status"] = status
+          if status == "in_progress"
+            page["started_at"] = Time.now.iso8601
+            page["model"] = Models::IMAGEN_DEFAULT
+            page.delete("error")
+          end
+          page["finished_at"] = Time.now.iso8601 if %w[done verified failed done_with_warnings].include?(status)
           page["error"] = error_msg if error_msg
         end
         File.write(state_file, state.to_yaml)
