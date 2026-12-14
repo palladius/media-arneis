@@ -13,6 +13,9 @@ module Arneis
       set :public_folder, File.expand_path("public", __dir__)
       set :out_dir, File.expand_path("../../../out", __dir__)
       set :server, :puma
+      # Each open SSE stream holds a Puma thread: with the default 0:5 pool a couple of tabs
+      # starve every other request (13s /api/projects, stuck Regenerate POSTs).
+      set :server_settings, {Threads: "0:64"}
       # Static assets (studio.js / studio.css) must never be served stale after an upgrade.
       set :static_cache_control, [:no_store]
       set :logging, false
@@ -197,7 +200,7 @@ module Arneis
 
               sleep 0.5
             end
-          rescue IOError, Errno::EPIPE
+          rescue IOError, Errno::EPIPE, Errno::ECONNRESET, Puma::ConnectionError
             # Client disconnected
           ensure
             runner.unsubscribe(project_id, queue)

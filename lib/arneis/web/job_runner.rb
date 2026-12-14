@@ -49,7 +49,9 @@ module Arneis
       def spawn_arnectl(project_id, *args)
         @mutex.synchronize do
           if @jobs.dig(project_id, :running)
-            return {started: false, error: "A job is already running for #{project_id}"}
+            # Don't drop the request (e.g. Regenerate while another scene renders): re-run once the current job ends
+            @jobs[project_id][:queued_args] = args
+            return {started: false, queued: true, message: "Queued: will run after the current job for #{project_id} finishes"}
           end
 
           @jobs[project_id] = {
@@ -79,15 +81,18 @@ module Arneis
           rescue => e
             append_log(project_id, "❌ Runner error: #{e.message}")
           ensure
+            queued = nil
             @mutex.synchronize do
               job = @jobs[project_id]
               if job
                 job[:running] = false
                 job[:finished_at] = Time.now.iso8601
                 job[:exit_code] = exit_code
+                queued = job.delete(:queued_args)
               end
             end
             notify(project_id, {type: "job_finished", exit_code: exit_code})
+            spawn_arnectl(project_id, *queued) if queued
           end
         end
 
