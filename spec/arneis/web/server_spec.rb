@@ -284,6 +284,126 @@ RSpec.describe Arneis::Web::Server do
     end
   end
 
+  describe "characters (cast)" do
+    it "lists characters with thumb urls and serves only consistency images" do
+      get "/api/characters"
+      expect(last_response.status).to eq(200)
+      chars = JSON.parse(last_response.body)["characters"]
+      aline = chars.find { |c| c["id"] == "aline" }
+      expect(aline).to include("name" => "Aline", "thumb_url" => "/characters/aline/thumb")
+
+      get "/characters/aline/thumb"
+      expect(last_response.status).to eq(200)
+      expect(Arneis::Character.find("aline").consistency_images.map { |f| File.binread(f) }).to include(last_response.body)
+
+      get "/characters/nope/thumb"
+      expect(last_response.status).to eq(404)
+      get "/characters/..%2F..%2Fetc%2Fpasswd/thumb"
+      expect(last_response.status).to eq(404)
+      get "/characters/../../etc/passwd"
+      expect(last_response.status).to eq(404)
+    end
+
+    it "persists a validated cast and exposes it on GET project" do
+      post "/api/projects/#{proj_id}/characters", JSON.generate({characters: %w[aline]}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(200)
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))["characters"]).to eq(%w[aline])
+
+      get "/api/projects/#{proj_id}"
+      expect(JSON.parse(last_response.body)["characters"]).to eq(%w[aline])
+
+      post "/api/projects/#{proj_id}/characters", JSON.generate({characters: []}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(200)
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))["characters"]).to eq([])
+    end
+
+    it "rejects unknown characters, bad shapes and unknown projects" do
+      post "/api/projects/#{proj_id}/characters", JSON.generate({characters: %w[aline darth_vader]}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["error"]).to include("darth_vader")
+
+      post "/api/projects/#{proj_id}/characters", JSON.generate({characters: "aline"}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(400)
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))).not_to have_key("characters")
+
+      post "/api/projects/nope_project/characters", JSON.generate({characters: []}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(404)
+    end
+  end
+
+  describe "timeline trim" do
+    def trim(asset_id, body)
+      post "/api/projects/#{proj_id}/assets/#{asset_id}/trim", JSON.generate(body), {"CONTENT_TYPE" => "application/json"}
+    end
+
+    it "persists rounded in/out, marks montage pending and exposes them on GET project" do
+      trim("scene_2", {in_sec: 1.234, out_sec: 7.5})
+      expect(last_response.status).to eq(200)
+      scene2 = YAML.load_file(File.join(proj_dir, ".state.yaml"))["scenes"][1]
+      expect(scene2).to include("in_sec" => 1.23, "out_sec" => 7.5)
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))["montage"]["status"]).to eq("pending")
+
+      get "/api/projects/#{proj_id}"
+      proj = JSON.parse(last_response.body)
+      asset = proj["assets"].find { |a| a["id"] == "scene_2" }
+      expect(asset).to include("in_sec" => 1.23, "out_sec" => 7.5, "characters" => [])
+      expect(asset).to have_key("media_duration_sec")
+      expect(proj["montage_status"]).to eq("pending")
+      expect(proj["needs_remux"]).to be(true)
+
+      trim("scene_2", {out_sec: nil})
+      expect(last_response.status).to eq(200)
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))["scenes"][1]).not_to have_key("out_sec")
+    end
+
+    it "rejects in >= out, negative values, non-numbers and unknown assets" do
+      trim("scene_1", {in_sec: 5, out_sec: 5})
+      expect(last_response.status).to eq(400)
+      trim("scene_1", {in_sec: 6, out_sec: 2})
+      expect(last_response.status).to eq(400)
+      trim("scene_1", {in_sec: -1})
+      expect(last_response.status).to eq(400)
+      trim("scene_1", {in_sec: "abc"})
+      expect(last_response.status).to eq(400)
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))["scenes"][0]).not_to have_key("in_sec")
+
+      trim("scene_99", {in_sec: 1})
+      expect(last_response.status).to eq(404)
+      post "/api/projects/nope_project/assets/scene_1/trim", JSON.generate({in_sec: 1}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(404)
+    end
+  end
+
+  describe "final montage exposure" do
+    it "exposes final_video_url, keyframe_url, and scene characters" do
+      File.write(File.join(proj_dir, "final_video.mp4"), "FINAL")
+      File.write(File.join(proj_dir, "video", "scene_1", "keyframe.png"), "PNG")
+      state_file = File.join(proj_dir, ".state.yaml")
+      state = YAML.load_file(state_file)
+      state["scenes"][0].merge!("keyframe" => "video/scene_1/keyframe.png", "characters" => ["riccardo"], "keyframe_model" => "nb3")
+      state["characters"] = ["riccardo"]
+      File.write(state_file, state.to_yaml)
+
+      get "/api/projects/#{proj_id}"
+      proj = JSON.parse(last_response.body)
+      expect(proj["final_video_url"]).to match(%r{\A/media/#{proj_id}/final_video\.mp4\?v=\d+\z})
+      expect(proj["characters"]).to eq(["riccardo"])
+      expect(proj["montage_status"]).to eq("done")
+      scene1 = proj["assets"].first
+      expect(scene1["keyframe_url"]).to start_with("/media/#{proj_id}/video/scene_1/keyframe.png?v=")
+      expect(scene1["characters"]).to eq(["riccardo"])
+      expect(scene1["keyframe_model"]).to eq("nb3")
+      expect(scene1["in_sec"]).to eq(0.0)
+      expect(scene1["out_sec"]).to be_nil
+    end
+
+    it "keeps POST /remux available" do
+      post "/api/projects/#{proj_id}/remux"
+      expect(last_response.status).to eq(200)
+      expect(JSON.parse(last_response.body)["started"]).to be(true)
+    end
+  end
+
   it "exposes error_hint on failed assets" do
     state_file = File.join(proj_dir, ".state.yaml")
     state = YAML.load_file(state_file)

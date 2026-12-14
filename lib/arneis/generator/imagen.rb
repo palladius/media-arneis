@@ -13,16 +13,19 @@ module Arneis
         @model = Models::IMAGEN_DEFAULT
       end
 
-      def generate(prompt, output_file, timeout: 300, asset_id: nil, aspect_ratio: "1:1", reference_images: nil)
+      def generate(prompt, output_file, timeout: 300, asset_id: nil, aspect_ratio: "1:1", reference_images: nil, model: nil, vertex: false, identity_note: nil)
         return maybe_mock(output_file, :image, prompt) if dryrun?
 
+        model ||= @model
         puts Rainbow("  🎨 [IMAGEN] Starting real image generation via Python script (AR: #{aspect_ratio})...").magenta
-        puts Rainbow("  👤 [CONSISTENCY] Using reference images: #{reference_images}").cyan if reference_images
-        receipt = AssetReceipt.new(asset_id: asset_id || "image_#{Time.now.to_i}", model: @model, prompt: prompt)
+        puts Rainbow("  👤 [CONSISTENCY] Using #{reference_images.size} reference images: #{reference_images}").cyan if reference_images
+        receipt = AssetReceipt.new(asset_id: asset_id || "image_#{Time.now.to_i}", model: model, prompt: prompt)
         start_time = Time.now
 
         # Call Imagen script (uv run)
-        cmd_args = ["uv", "run", "util/generate_image.py", "-p", prompt, "-o", output_file, "--aspect-ratio", aspect_ratio, "-m", @model]
+        cmd_args = ["uv", "run", Config.imagen_script, "-p", prompt, "-o", output_file, "--aspect-ratio", aspect_ratio, "-m", model.to_s]
+        cmd_args << "--vertex" if vertex
+        cmd_args.concat(["--identity-note", identity_note.to_s]) if identity_note && !identity_note.to_s.strip.empty?
         if reference_images&.any?
           cmd_args.concat(["-i", *reference_images])
         end
@@ -30,7 +33,8 @@ module Arneis
         env = {
           "GOOGLE_CLOUD_PROJECT" => Config.google_cloud_project,
           "GOOGLE_CLOUD_REGION" => Config.google_cloud_region,
-          "GEMINI_API_KEY" => ENV["GEMINI_API_KEY"]
+          # Vertex mode (ADC) must not be hijacked by an API key coming from the environment
+          "GEMINI_API_KEY" => vertex ? nil : ENV["GEMINI_API_KEY"]
         }
 
         begin
@@ -40,14 +44,14 @@ module Arneis
 
             # Print stderr to show progress
             t_err = Thread.new do
-              while line = stderr.gets
+              while (line = stderr.gets)
                 puts "    [IMAGEN SCRIPT] #{line.strip}"
               end
             rescue IOError
             end
 
             t_out = Thread.new do
-              while line = stdout.gets
+              while (line = stdout.gets)
                 if /^MEDIA:(.*)$/.match?(line)
                   success = true
                 end
@@ -58,7 +62,7 @@ module Arneis
             t_err.join
             t_out.join
 
-            success = wait_thr.value.success? unless success
+            success ||= wait_thr.value.success?
           end
 
           if success && File.exist?(output_file)

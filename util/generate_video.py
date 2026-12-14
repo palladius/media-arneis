@@ -79,8 +79,12 @@ def main():
         "prompt": args.prompt,
         "config": config,
     }
-    if args.image and os.path.exists(args.image):
-        print(f"👤 Using reference image: {args.image}", file=sys.stderr)
+    if args.image:
+        if not os.path.exists(args.image):
+            # Never silently degrade image-to-video into text-to-video (breaks character consistency)
+            print(f"❌ Error: first-frame image not found: {args.image}", file=sys.stderr)
+            sys.exit(1)
+        print(f"👤 Image-to-video: using first-frame keyframe {args.image}", file=sys.stderr)
         generate_kwargs["image"] = types.Image.from_file(location=args.image)
 
     try:

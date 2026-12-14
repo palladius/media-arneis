@@ -61,6 +61,16 @@
       </div>
     </div>
 
+    <!-- Cast picker: which characters star in this project (applies to next generations) -->
+    <section id="cast-bar" class="cast-bar hidden" aria-label="Cast">
+      <span class="cast-label">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span data-i18n="cast_label">Cast</span>
+      </span>
+      <div id="cast-chips" class="cast-chips" role="group" aria-label="Characters"></div>
+      <span class="cast-hint" data-i18n="cast_hint">Applies to next generations — press Regenerate.</span>
+    </section>
+
     <!-- Global Director Bar (Keyboard + Voice Push-to-Talk) -->
     <section class="director-bar" aria-label="Director feedback bar">
       <div class="director-input-row">
@@ -78,13 +88,36 @@
     <section class="storyboard-grid" id="storyboard-grid"></section>
     <p class="table-footnote"><em data-i18n="studio_hint">Play any video and pause on a keyframe (t_n) — dragging the card carries that exact paused frame as the drag ghost to reorder the montage.</em></p>
 
+    <!-- Timeline editor: order + trim (in/out) per scene -->
+    <section id="timeline-panel" class="timeline-panel hidden" aria-label="Timeline">
+      <div class="section-bar timeline-bar">
+        <h2 class="timeline-title" data-i18n="timeline_title">Timeline</h2>
+        <div class="filter-bar">
+          <span id="timeline-outdated" class="num-chip num-chip--warn hidden" data-i18n="montage_outdated">Montage out of date</span>
+          <span class="num-chip num-chip--neutral tabular"><span data-i18n="timeline_total">Total</span>&nbsp;<span id="timeline-total">00:00.0</span></span>
+        </div>
+      </div>
+      <div id="timeline-track" class="timeline-track" role="list"></div>
+      <div id="timeline-editor" class="timeline-editor"></div>
+      <p class="table-footnote"><em data-i18n="timeline_hint">Drag blocks to reorder, drag the edges to trim (0.1s snap), select a block to cut at the card playhead.</em></p>
+    </section>
+
     <!-- Final Montage / Music Preview -->
     <section id="montage-panel" class="montage-panel hidden">
-      <div class="section-bar" style="margin-bottom: 8px;">
-        <h2 style="font-size: 15px;" data-i18n="montage_title">Montage</h2>
-        <span id="montage-status" class="status-badge status-badge--done">ready</span>
+      <div class="section-bar montage-bar">
+        <h2 class="montage-title" data-i18n="montage_title">Final trailer</h2>
+        <div class="filter-bar">
+          <span id="montage-status" class="status-badge status-badge--done">ready</span>
+          <button id="render-final-btn" class="pill-btn pill-btn--primary" type="button">
+            <svg class="icon" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/></svg>
+            <span data-i18n="render_final">Render final trailer</span>
+          </button>
+        </div>
       </div>
-      <div id="montage-content" style="display: flex; flex-wrap: wrap; gap: 16px; align-items: center;"></div>
+      <div class="montage-layout">
+        <div id="montage-player" class="montage-player"></div>
+        <aside id="montage-info" class="montage-info"></aside>
+      </div>
     </section>
 
     <!-- Live CLI Logs Panel (bottom) -->

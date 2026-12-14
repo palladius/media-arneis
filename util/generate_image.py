@@ -83,6 +83,8 @@ def main():
     default_model = os.environ.get("ARNEIS_IMAGEN_MODEL", "gemini-nano-banana-2.1")
     parser.add_argument("-m", "--model", type=str, default=default_model, help="Model ID to use.")
     parser.add_argument("-v", "--vertex", action="store_true", default=False, help="Use Vertex AI.")
+    parser.add_argument("--identity-note", type=str, default=None,
+                        help="Hard identity constraint appended AFTER refinement (never rewritten), e.g. 'clean-shaven'.")
     
     # Safety configuration: Default to BLOCK_NONE as requested
     default_safety = os.environ.get("ARNEIS_IMAGEN_SAFETY", "BLOCK_NONE")
@@ -118,20 +120,30 @@ def main():
     contents = []
 
     # Add images as parts of the prompt
+    mime_types = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
+    ref_count = 0
     if args.images:
         for img_path in args.images:
-            img_path = img_path.strip()
+            img_path = os.path.expanduser(img_path.strip())
             if os.path.exists(img_path):
                 print(f"👤 Adding reference image for CC: {img_path}", file=sys.stderr)
                 with open(img_path, "rb") as f:
                     image_data = f.read()
                     ext = os.path.splitext(img_path)[1].lower()
-                    mime_type = "image/png" if ext == ".png" else "image/jpeg"
+                    mime_type = mime_types.get(ext, "image/jpeg")
                     contents.append(types.Part.from_bytes(data=image_data, mime_type=mime_type))
+                    ref_count += 1
+            else:
+                print(f"⚠️ Reference image not found, skipping: {img_path}", file=sys.stderr)
+        if ref_count == 0:
+            print("❌ Error: reference images were requested but none could be loaded.", file=sys.stderr)
+            sys.exit(1)
     
     perf_images = time.time()
     # Precise instruction for character consistency
     full_prompt = f"Using the provided reference images of the same person, generate a new image matching this description: {generation_prompt}. It is CRITICAL that the generated person has the EXACT same facial features, hair, and build as the reference person. Unless the prompt specifies otherwise, the style MUST be PHOTOREALISTIC and highly detailed, avoiding any cartoon, anime, or stylized artistic effects. Output ONLY the image."
+    if args.identity_note:
+        full_prompt += f" NON-NEGOTIABLE IDENTITY CONSTRAINTS: {args.identity_note}"
     contents.append(full_prompt)
 
     # Configure safety settings

@@ -32,7 +32,7 @@ module Arneis
           stdin.close
 
           t_err = Thread.new do
-            while line = stderr.gets
+            while (line = stderr.gets)
               puts "    [VEO SCRIPT] #{line.strip}"
               error_line = line.strip.sub(/^.*?Error:\s*/, "") if line.include?("Error:")
             end
@@ -40,7 +40,7 @@ module Arneis
           end
 
           t_out = Thread.new do
-            while line = stdout.gets
+            while (line = stdout.gets)
               if /^MEDIA:(.*)$/.match?(line)
                 success = true
               end
@@ -70,16 +70,17 @@ module Arneis
         msg = message.to_s
         if msg.include?("third-party content providers") || msg.include?("35561575")
           "Content policy (3rd-party IP): remove names of real/copyrighted characters, celebrities or brands (e.g. Spider-Man, Mr. Bean, Tom Cruise, James Bond) and describe them generically, then Regenerate."
-        elsif msg =~ /safety|blocked|prohibited|responsible ai/i
+        elsif /safety|blocked|prohibited|responsible ai/i.match?(msg)
           "Safety filter: soften violence/minors/realistic-person details in the description, then Regenerate."
         elsif msg.include?("404") || msg.include?("NOT_FOUND")
           "Model not available in this project/region: pick another video model."
-        elsif msg =~ /quota|429|RESOURCE_EXHAUSTED/i
+        elsif /quota|429|RESOURCE_EXHAUSTED/i.match?(msg)
           "Quota exhausted: wait a minute and Regenerate."
         end
       end
 
-      def generate(prompt, output_file, timeout: 600, asset_id: nil, async: false, model: nil)
+      # image: optional first-frame keyframe path (image-to-video, used for character consistency).
+      def generate(prompt, output_file, timeout: 600, asset_id: nil, async: false, model: nil, image: nil)
         return maybe_mock(output_file, :video, prompt) if dryrun?
 
         model ||= @model
@@ -107,6 +108,11 @@ module Arneis
 
         # Call script using safe argument array
         cmd_args = ["uv", "run", Config.veo_script, prompt.to_s, "-o", output_file, "-m", model.to_s]
+        if image
+          raise "First-frame image not found: #{image}" unless File.exist?(image)
+          puts Rainbow("  🖼️  [VEO] Image-to-video from keyframe: #{image}").cyan
+          cmd_args.concat(["-i", image.to_s])
+        end
         cmd_args << "--async-only" if async
 
         env = {
@@ -123,7 +129,7 @@ module Arneis
 
             # Print stderr to show progress
             t_err = Thread.new do
-              while line = stderr.gets
+              while (line = stderr.gets)
                 puts "    [VEO SCRIPT] #{line.strip}"
               end
             rescue IOError
@@ -131,7 +137,7 @@ module Arneis
 
             # Script outputs MEDIA:path on success or OPERATION_ID:id
             t_out = Thread.new do
-              while line = stdout.gets
+              while (line = stdout.gets)
                 if line =~ /^MEDIA:(.*)$/
                   media_path = $1.strip
                   unless File.expand_path(media_path) == File.expand_path(output_file)
@@ -150,7 +156,7 @@ module Arneis
             t_err.join
             t_out.join
             # Wait for process to exit
-            success = wait_thr.value.success? unless success
+            success ||= wait_thr.value.success?
           end
 
           if async && operation_id

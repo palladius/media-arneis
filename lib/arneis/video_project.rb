@@ -11,6 +11,8 @@ require "open3"
 
 module Arneis
   class VideoProject
+    MAX_KEYFRAME_REFERENCES = 14 # Nano Banana multimodal input cap
+
     attr_reader :project_title, :scenes, :output_path, :data, :metadata
 
     def initialize(yaml_path)
@@ -91,6 +93,7 @@ module Arneis
       orchestrator = Orchestrator.new(async: async, pre_completed: pre_completed, verify: verify, eval: eval)
       gemini_generator = Generator::Gemini.new
       veo_generator = Generator::Veo.new
+      imagen_generator = Generator::Imagen.new
       lyria_generator = Generator::Lyria.new
       marketing_generator = Generator::Marketing.new
       gif_generator = Generator::Gif.new
@@ -141,34 +144,53 @@ module Arneis
 
           update_scene_status(scene["scene"], "in_progress")
           begin
+            prompt_request = "Enhance this video scene description: #{scene["description"]}"
+            feedback_text = latest_feedback_for(state_scene)
+            if feedback_text
+              puts Rainbow("  💬 [FEEDBACK] Applying director feedback to Scene #{scene["scene"]}: #{feedback_text}").cyan
+              prompt_request += "\n\nCRITICAL DIRECTOR FEEDBACK (MUST APPLY): #{feedback_text}"
+            end
 
-          prompt_request = "Enhance this video scene description: #{scene["description"]}"
-          feedback_text = latest_feedback_for(state_scene)
-          if feedback_text
-            puts Rainbow("  💬 [FEEDBACK] Applying director feedback to Scene #{scene["scene"]}: #{feedback_text}").cyan
-            prompt_request += "\n\nCRITICAL DIRECTOR FEEDBACK (MUST APPLY): #{feedback_text}"
-          end
+            # Stage A (character consistency): Nano Banana keyframe from reference photos, then image-to-video.
+            character_ids = effective_character_ids(scene)
+            keyframe_path = nil
+            update_scene_fields(scene["scene"], "characters" => character_ids, "keyframe" => nil, "keyframe_model" => nil)
+            unless character_ids.empty?
+              kf = generate_keyframe(scene, character_ids, feedback_text, scene_dir, imagen_generator, dryrun: dryrun)
+              unless kf[:success]
+                update_scene_status(scene["scene"], "failed", kf[:error])
+                next {status: "failed", message: kf[:error]}
+              end
+              keyframe_path = kf[:path]
+              prompt_request += "\n\n#{image_to_video_guidance(kf[:characters])}"
+            end
 
-          enhance_instruction = "You are an expert video prompt engineer for Veo. Rewrite the scene into ONE single, vivid, cinematic video prompt (max ~120 words). " \
-            "NEVER name copyrighted characters, celebrities, real people, films or brands (e.g. Spider-Man, Mr. Bean, Tom Cruise, James Bond, Mission Impossible): " \
-            "describe them generically instead (e.g. 'a masked acrobatic hero in a red-and-blue suit', 'a clumsy deadpan comedian in a tweed jacket'). " \
-            "Output ONLY that prompt: no options, no headings, no markdown, no preamble."
-          enhancement = gemini_generator.generate(prompt_request, system_instruction: enhance_instruction)
-          enhanced_prompt = enhancement[:content]
-          File.write(File.join(scene_dir, "prompt.txt"), enhanced_prompt)
+            enhance_instruction = "You are an expert video prompt engineer for Veo. Rewrite the scene into ONE single, vivid, cinematic video prompt (max ~120 words). " \
+              "NEVER name copyrighted characters, celebrities, real people, films or brands (e.g. Spider-Man, Mr. Bean, Tom Cruise, James Bond, Mission Impossible): " \
+              "describe them generically instead (e.g. 'a masked acrobatic hero in a red-and-blue suit', 'a clumsy deadpan comedian in a tweed jacket'). " \
+              "Output ONLY that prompt: no options, no headings, no markdown, no preamble."
+            if keyframe_path
+              enhance_instruction += " The video STARTS from a provided first-frame image: describe the motion, action and camera movement continuing from that frame, " \
+                "refer to the people as they appear in the frame (e.g. 'the man in glasses') and keep them IDENTICAL (same face, hair, clothing); never introduce a different person."
+            end
+            enhancement = gemini_generator.generate(prompt_request, system_instruction: enhance_instruction)
+            enhanced_prompt = enhancement[:content]
+            File.write(File.join(scene_dir, "prompt.txt"), enhanced_prompt)
 
-          res = veo_generator.generate(enhanced_prompt, veo_output, asset_id: "Scene#{scene["scene"]}.video", async: true, model: selected_model(:video))
+            veo_opts = {asset_id: "Scene#{scene["scene"]}.video", async: true, model: selected_model(:video)}
+            veo_opts[:image] = keyframe_path if keyframe_path
+            res = veo_generator.generate(enhanced_prompt, veo_output, **veo_opts)
 
-          if res[:status] == "polling"
-            update_scene_status(scene["scene"], "polling", nil, res[:operation_id])
-            res # Return polling status to Orchestrator
-          elsif res[:status] == "done"
-            validate_scene(scene, veo_output)
-            {status: "done"} # Return done status to Orchestrator
-          else
-            update_scene_status(scene["scene"], "failed", "Generation failed")
-            {status: "failed", message: "Generation failed"} # Return failed status
-          end
+            if res[:status] == "polling"
+              update_scene_status(scene["scene"], "polling", nil, res[:operation_id])
+              res # Return polling status to Orchestrator
+            elsif res[:status] == "done"
+              validate_scene(scene, veo_output)
+              {status: "done"} # Return done status to Orchestrator
+            else
+              update_scene_status(scene["scene"], "failed", "Generation failed")
+              {status: "failed", message: "Generation failed"} # Return failed status
+            end
           rescue => e
             # Never leave a card stuck in in_progress: persist the failure so the UI stops spinning
             update_scene_status(scene["scene"], "failed", Config.sanitize(e.message.to_s.lines.first(3).join.strip))
@@ -236,63 +258,52 @@ module Arneis
     end
 
     def remux!(dryrun: false)
-      puts Rainbow("🎬 [MONTAGE] Assembling final movie via deterministic ffmpeg...").magenta
+      puts Rainbow("🎬 [MONTAGE] Rendering final trailer (title card + timeline clips + music)...").magenta
       update_task_status("montage", "in_progress")
 
       final_video_output = primary_artifact
-      ordered_scenes = persisted_scenes
-      video_files = ordered_scenes.map { |s| File.join(@output_path, "video", "scene_#{s["scene"]}", "video.mp4") }
-      audio_file = File.join(@output_path, "audio", "background_music.wav")
-      has_audio = File.exist?(audio_file) && !File.exist?("#{audio_file}.mock")
-
-      list_file = File.join(@output_path, "input.txt")
-      File.open(list_file, "w") do |f|
-        video_files.each { |path| f.puts "file '#{File.expand_path(path).gsub("'", "'\\\\''")}'" }
+      clips = []
+      missing = []
+      persisted_scenes.each do |s|
+        path = File.join(@output_path, "video", "scene_#{s["scene"]}", "video.mp4")
+        if File.exist?(path) && !File.exist?("#{path}.mock")
+          clips << {id: "scene_#{s["scene"]}", path: File.expand_path(path), in_sec: s["in_sec"].to_f, out_sec: s["out_sec"]&.to_f, label: s["title"] || s["description"]}
+        else
+          missing << "scene_#{s["scene"]}"
+        end
       end
+      puts Rainbow("  ⚠️  Skipping scenes without a real video: #{missing.join(", ")}").yellow unless missing.empty?
 
-      cmd_args = if has_audio
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_file, "-i", audio_file, "-c:v", "copy", "-c:a", "aac", "-shortest", final_video_output]
-      else
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_file, "-c", "copy", final_video_output]
-      end
-
-      if dryrun || !Config.no_mock?
-        label = dryrun ? "DRYRUN" : "MOCK"
-        puts Rainbow("  🤡 [#{label}] Mocking FFMPEG Montage: #{cmd_args.join(" ")}").yellow
-        File.write("#{final_video_output}.mock", "MOCK_VIDEO_MONTAGE: #{cmd_args.join(" ")}")
-        update_task_status("montage", "done")
-        return {success: true, mocked: true, output: final_video_output}
-      end
-
-      existing_videos = video_files.select { |p| File.exist?(p) }
-      if existing_videos.empty?
-        update_task_status("montage", "failed")
+      mock = dryrun || !Config.no_mock?
+      if clips.empty? && !mock
+        update_task_status("montage", "failed", "No scene video files found to remux (missing: #{missing.join(", ")})")
         return {success: false, error: "No scene video files found to remux"}
       end
 
-      puts "  💻 Executing: #{cmd_args.join(" ")}"
-      _stdout, stderr, status = Open3.capture3(*cmd_args)
-      unless status.success?
-        puts Rainbow("  ⚠️  Stream-copy concat failed, retrying with H.264 re-encode...").yellow
-        fallback_args = if has_audio
-          ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_file, "-i", audio_file, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", final_video_output]
-        else
-          ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_file, "-c:v", "libx264", "-pix_fmt", "yuv420p", final_video_output]
-        end
-        _stdout, stderr, status = Open3.capture3(*fallback_args)
-      end
+      music = File.join(@output_path, "audio", "background_music.wav")
+      music = nil unless File.exist?(music) && !File.exist?("#{music}.mock")
 
-      if status.success?
+      res = Montage.new(
+        clips: clips,
+        output: File.expand_path(final_video_output),
+        title: @data["trailer_title"] || @project_title,
+        subtitle: @data["trailer_subtitle"],
+        end_text: @data.key?("end_text") ? @data["end_text"] : "Buon compleanno!",
+        music: music,
+        music_volume: (@data["music_volume"] || 0.25).to_f,
+        transition_sec: (@data["transition_sec"] || 0.5).to_f,
+        dryrun: mock
+      ).render
+
+      if res[:success]
         update_task_status("montage", "done")
-        puts Rainbow("  ✅ [MONTAGE] Saved to #{final_video_output}").green
-        {success: true, output: final_video_output}
+        puts Rainbow("  ✅ [MONTAGE] Saved to #{final_video_output} (#{res[:duration_sec]}s)").green
+        res.merge(mocked: mock)
       else
-        update_task_status("montage", "failed")
-        puts Rainbow("  ❌ [MONTAGE] ffmpeg failed: #{stderr.lines.last(3).join}").red
-        {success: false, error: stderr.lines.last(5).join}
+        update_task_status("montage", "failed", res[:error].to_s.lines.last(3).join.strip)
+        puts Rainbow("  ❌ [MONTAGE] ffmpeg failed: #{res[:error]}").red
+        res
       end
-    ensure
-      FileUtils.rm(list_file) if defined?(list_file) && list_file && File.exist?(list_file)
     end
 
     def primary_artifact
@@ -302,12 +313,107 @@ module Arneis
 
     private
 
+    # Effective characters for a scene: scene override > Studio runtime override (.state.yaml) > project spec.
+    # An explicit empty array at any level means "no characters".
+    def effective_character_ids(scene)
+      ids = if scene.is_a?(Hash) && scene.key?("characters")
+        scene["characters"]
+      else
+        state = load_state_safely
+        if state.is_a?(Hash) && state.key?("characters") && !state["characters"].nil?
+          state["characters"]
+        else
+          @data["characters"]
+        end
+      end
+      Array(ids).map { |c| c.to_s.strip }.reject(&:empty?).uniq
+    end
+
+    def load_state_safely
+      YAML.load_file(File.join(File.expand_path(@output_path), ".state.yaml"))
+    rescue
+      nil
+    end
+
+    def keyframe_model
+      load_state_safely&.dig("models", "keyframe") || Models::IMAGEN_DEFAULT
+    end
+
+    def keyframe_prompt(scene, characters, feedback_text)
+      people = characters.map(&:prompt_context).join(" | ")
+      prompt = "Cinematic 16:9 film still: the very FIRST FRAME of this video scene: #{scene["description"]}."
+      prompt += " CRITICAL DIRECTOR FEEDBACK (MUST APPLY): #{feedback_text}." if feedback_text
+      prompt += " Featuring: #{people}."
+      prompt + " #{identity_lock(characters)} Photorealistic, natural cinematic lighting, no text, no watermarks."
+    end
+
+    def identity_lock(characters)
+      names = characters.map(&:name).join(" and ")
+      notes = characters.filter_map { |c| c.identity_notes && "#{c.name}: #{c.identity_notes}" }
+      lock = "The face and identity of #{names} MUST match the reference photos EXACTLY (same facial features, hair, glasses, skin tone, build)."
+      notes.empty? ? lock : "#{lock} #{notes.join(" ")}"
+    end
+
+    def image_to_video_guidance(characters)
+      names = characters.map(&:name).join(" and ")
+      "FIRST FRAME PROVIDED: the video starts from a keyframe showing #{names}. Describe the action and motion continuing from that frame; " \
+        "keep the person(s) identical to the first frame for the whole clip. #{characters.filter_map(&:identity_notes).join(" ")}".strip
+    end
+
+    # Stage A: generate video/scene_N/keyframe.png with Nano Banana from the characters' reference photos.
+    # Returns {success:, path:, characters:} or {success: false, error:}. Never falls back to text-to-video.
+    def generate_keyframe(scene, character_ids, feedback_text, scene_dir, imagen_generator, dryrun: false)
+      characters = character_ids.map { |id| [id, Character.find(id)] }
+      missing = characters.select { |_, c| c.nil? }.map(&:first)
+      return {success: false, error: "Keyframe failed: unknown character(s) #{missing.join(", ")}"} unless missing.empty?
+
+      characters = characters.map(&:last)
+      refs = characters.flat_map(&:consistency_images).first(MAX_KEYFRAME_REFERENCES)
+      no_refs = characters.select { |c| c.consistency_images.empty? }.map(&:id)
+      return {success: false, error: "Keyframe failed: no reference photos for character(s) #{no_refs.join(", ")}"} unless no_refs.empty?
+
+      keyframe = File.join(scene_dir, "keyframe.png")
+      model = keyframe_model
+      puts Rainbow("  🖼️  [KEYFRAME] Scene #{scene["scene"]}: #{characters.map(&:name).join(", ")} (#{refs.size} refs, #{model})").magenta
+      res = imagen_generator.generate(keyframe_prompt(scene, characters, feedback_text), keyframe,
+        asset_id: "Scene#{scene["scene"]}.keyframe", aspect_ratio: "16:9", reference_images: refs,
+        model: model, vertex: true, identity_note: identity_lock(characters))
+
+      mocked_ok = res.is_a?(Hash) && res[:status] == "mocked" && (dryrun || Config.dryrun?)
+      real_ok = res.is_a?(Hash) && res[:status] == "done" && File.exist?(keyframe)
+      unless real_ok || mocked_ok
+        return {success: false, error: "Keyframe generation failed (character consistency, status=#{res.is_a?(Hash) ? res[:status] : res.inspect}); refusing text-to-video fallback"}
+      end
+
+      update_scene_fields(scene["scene"], "keyframe" => relative_to_output(keyframe), "keyframe_model" => model)
+      {success: true, path: keyframe, characters: characters}
+    rescue => e
+      {success: false, error: "Keyframe generation failed: #{Config.sanitize(e.message.to_s.lines.first(3).join.strip)}"}
+    end
+
+    def relative_to_output(path)
+      File.expand_path(path).delete_prefix(File.expand_path(@output_path) + File::SEPARATOR)
+    end
+
+    # Set (or delete, when value is nil) arbitrary keys on a scene in .state.yaml.
+    def update_scene_fields(scene_num, fields)
+      @mutex.synchronize do
+        state_file = File.join(File.expand_path(@output_path), ".state.yaml")
+        state = YAML.load_file(state_file)
+        scene = state["scenes"]&.find { |s| s["scene"] == scene_num }
+        if scene
+          fields.each { |k, v| v.nil? ? scene.delete(k) : scene[k] = v }
+          File.write(state_file, state.to_yaml)
+        end
+      end
+    end
+
     def persisted_scenes
       state_file = File.join(File.expand_path(@output_path), ".state.yaml")
       return @scenes unless File.exist?(state_file)
 
       state = YAML.load_file(state_file)
-      state["scenes"].is_a?(Array) && !state["scenes"].empty? ? state["scenes"] : @scenes
+      (state["scenes"].is_a?(Array) && !state["scenes"].empty?) ? state["scenes"] : @scenes
     rescue
       @scenes
     end

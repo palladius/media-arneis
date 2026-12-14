@@ -4,6 +4,7 @@ require "yaml"
 require "json"
 require "fileutils"
 require "time"
+require "open3"
 
 module Arneis
   module Web
@@ -14,6 +15,8 @@ module Arneis
       def initialize(out_dir)
         @out_dir = File.expand_path(out_dir)
         @mutex = Mutex.new
+        @duration_cache = {} # abs_path => [mtime_f, size, duration_or_nil]
+        @duration_mutex = Mutex.new
       end
 
       def safe_project_dir(project_id)
@@ -80,6 +83,9 @@ module Arneis
           primary_media_type: primary_rel&.end_with?(".mp4") ? "video" : "other",
           background_music: build_music_asset(project_id, dir, state),
           montage: montage_state,
+          montage_status: montage_state.is_a?(Hash) ? montage_state["status"] : nil,
+          final_video_url: final_video_url(project_id, dir, primary_rel),
+          characters: Array(state["characters"]).map(&:to_s),
           models: effective_models(state),
           models_catalog_stale: Arneis::ModelCatalog.stale?,
           assets: assets
@@ -119,6 +125,86 @@ module Arneis
       def effective_models(state)
         overrides = (state.is_a?(Hash) && state["models"].is_a?(Hash)) ? state["models"] : {}
         Arneis::ModelCatalog::KINDS.to_h { |k| [k, overrides[k] || Arneis::ModelCatalog.default_id(k)] }
+      end
+
+      # Persists the project cast under state["characters"] (validated against data/characters ids).
+      def set_project_characters(project_id, ids, known_ids)
+        dir = safe_project_dir(project_id)
+        state_file = dir && File.join(dir, ".state.yaml")
+        return {success: false, status: "not_found", error: "Project not found"} unless state_file && File.exist?(state_file)
+        unless ids.is_a?(Array) && ids.all? { |i| i.is_a?(String) }
+          return {success: false, status: "invalid", error: "characters must be an array of character ids"}
+        end
+
+        unknown = ids - known_ids
+        return {success: false, status: "invalid", error: "Unknown character(s): #{unknown.join(", ")}"} unless unknown.empty?
+
+        @mutex.synchronize do
+          state = YAML.load_file(state_file) || {}
+          state["characters"] = ids.uniq
+          File.write(state_file, state.to_yaml)
+          {success: true, characters: state["characters"]}
+        end
+      end
+
+      # Timeline trim: sets in_sec / out_sec (nil = clip end) on one item and marks the montage pending.
+      def trim_asset(project_id, asset_id, body)
+        dir = safe_project_dir(project_id)
+        return {success: false, status: "not_found", error: "Project not found"} unless dir
+        return {success: false, status: "invalid", error: "Body must be a JSON object"} unless body.is_a?(Hash)
+
+        %w[in_sec out_sec].each do |k|
+          next unless body.key?(k)
+          next if k == "out_sec" && body[k].nil?
+          return {success: false, status: "invalid", error: "#{k} must be a number"} unless body[k].is_a?(Numeric) && body[k].to_f.finite?
+        end
+
+        @mutex.synchronize do
+          state_file = File.join(dir, ".state.yaml")
+          state = YAML.load_file(state_file)
+          target = asset_id.to_s.start_with?("scene_", "page_", "slide_") ? find_state_item(state, asset_id.to_s) : nil
+          return {success: false, status: "not_found", error: "Asset not found: #{asset_id}"} unless target.is_a?(Hash)
+
+          in_sec = (body.key?("in_sec") ? body["in_sec"] : target["in_sec"] || 0).to_f.round(2)
+          out_raw = body.key?("out_sec") ? body["out_sec"] : target["out_sec"]
+          out_sec = out_raw&.to_f&.round(2)
+          return {success: false, status: "invalid", error: "in_sec must be >= 0"} if in_sec.negative?
+
+          rel = artifact_rel_path(asset_id.to_s)
+          full = rel && media_duration(File.join(dir, rel))
+          out_sec = nil if out_sec && full && out_sec >= full # clamp: past the clip end means "to the end"
+          if out_sec && out_sec <= in_sec
+            return {success: false, status: "invalid", error: "out_sec (#{out_sec}) must be greater than in_sec (#{in_sec})"}
+          end
+          if full && in_sec >= full
+            return {success: false, status: "invalid", error: "in_sec (#{in_sec}) must be before the clip end (#{full.round(2)}s)"}
+          end
+
+          target["in_sec"] = in_sec
+          if out_sec.nil?
+            target.delete("out_sec")
+          else
+            target["out_sec"] = out_sec
+          end
+          state["montage"] = {} unless state["montage"].is_a?(Hash)
+          state["montage"]["status"] = "pending"
+          File.write(state_file, state.to_yaml)
+          {success: true, asset_id: asset_id, in_sec: in_sec, out_sec: out_sec, montage_status: "pending"}
+        end
+      end
+
+      # Media duration via ffprobe, cached by path + mtime + size (never recomputed on every SSE poll).
+      def media_duration(abs_path)
+        return nil unless File.file?(abs_path)
+
+        st = File.stat(abs_path)
+        key = [st.mtime.to_f, st.size]
+        cached = @duration_mutex.synchronize { @duration_cache[abs_path] }
+        return cached[2] if cached && cached[0, 2] == key
+
+        dur = probe_duration(abs_path)
+        @duration_mutex.synchronize { @duration_cache[abs_path] = [*key, dur] }
+        dur
       end
 
       def update_asset_state(project_id, asset_id, patch)
@@ -349,6 +435,49 @@ module Arneis
         "Unknown"
       end
 
+      def probe_duration(abs_path)
+        out, _err, status = Open3.capture3("ffprobe", "-v", "error", "-show_entries", "format=duration",
+          "-of", "default=noprint_wrappers=1:nokey=1", abs_path)
+        return nil unless status.success?
+
+        val = Float(out.strip, exception: false)
+        val&.positive? ? val.round(3) : nil
+      rescue SystemCallError
+        nil
+      end
+
+      # Final montage = spec output_filename (default final_video.mp4), else the detected primary mp4.
+      def final_video_url(project_id, dir, primary_rel)
+        name = spec_output_filename(dir) || "final_video.mp4"
+        rel = File.file?(File.join(dir, name)) ? name : nil
+        rel ||= primary_rel if primary_rel&.end_with?(".mp4")
+        return nil unless rel
+
+        "/media/#{project_id}/#{rel}?v=#{File.mtime(File.join(dir, rel)).to_i}"
+      end
+
+      def spec_output_filename(dir)
+        yaml = Dir.glob(File.join(dir, "*.yaml")).first
+        return nil unless yaml
+
+        spec = YAML.load_file(yaml)
+        return nil unless spec.is_a?(Hash)
+
+        name = (spec["spec"].is_a?(Hash) && spec["spec"]["output_filename"]) || spec["output_filename"]
+        name ? File.basename(name.to_s) : nil
+      rescue
+        nil
+      end
+
+      def keyframe_url(project_id, dir, rel)
+        return nil if rel.nil? || rel.to_s.empty? || rel.to_s.include?("..")
+
+        abs = File.expand_path(File.join(dir, rel.to_s))
+        return nil unless abs.start_with?("#{dir}/") && File.file?(abs)
+
+        "/media/#{project_id}/#{rel}?v=#{File.mtime(abs).to_i}"
+      end
+
       def detect_primary_media(dir, state, kind)
         case kind
         when "VideoProject"
@@ -479,7 +608,13 @@ module Arneis
           finished_at: item["finished_at"],
           eta_sec: eta[:eta_sec],
           eta_samples: eta[:samples],
-          trash_takes: takes
+          trash_takes: takes,
+          in_sec: item["in_sec"]&.to_f || 0.0,
+          out_sec: item["out_sec"]&.to_f,
+          keyframe_url: keyframe_url(project_id, dir, item["keyframe"]),
+          characters: Array(item["characters"]).map(&:to_s),
+          keyframe_model: item["keyframe_model"],
+          media_duration_sec: (has_media && media_type != "image") ? media_duration(abs_path) : nil
         }
       end
 

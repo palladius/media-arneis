@@ -108,6 +108,17 @@ module Arneis
         def reset_state!
           @stores = {}
           @job_runner = nil
+          @characters = nil
+        end
+
+        # Character catalog, cached for 60s (the yaml + image globs are not free).
+        def characters
+          now = Time.now
+          if @characters.nil? || now - @characters_at > 60
+            @characters = Arneis::Character.all
+            @characters_at = now
+          end
+          @characters
         end
 
         # Stable signature of a project snapshot, excluding volatile fields (mtime, job log buffer).
@@ -191,6 +202,50 @@ module Arneis
 
       post "/api/projects/:id/models" do
         res = self.class.store.set_project_models(params[:id], json_body)
+        halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
+
+        json_response(res)
+      end
+
+      # --- Characters (data/characters/*/character.yaml) ---
+
+      get "/api/characters" do
+        chars = self.class.characters.map do |c|
+          {
+            id: c.id,
+            name: c.name || c.id,
+            emoji: c.emoji,
+            thumb_url: c.consistency_images.empty? ? nil : "/characters/#{c.id}/thumb"
+          }
+        end
+        json_response({characters: chars})
+      end
+
+      # Only ever serves the first file returned by Character#consistency_images (no user-supplied paths).
+      get "/characters/:id/thumb" do
+        char = self.class.characters.find { |c| c.id == params[:id] }
+        halt 404, json_response({error: "Character not found"}) unless char
+
+        img = char.consistency_images.find { |f| File.file?(f) }
+        halt 404, json_response({error: "No consistency image"}) unless img
+
+        cache_control :public, max_age: 3600
+        send_file img
+      end
+
+      post "/api/projects/:id/characters" do
+        body = json_body
+        known = self.class.characters.map(&:id)
+        res = self.class.store.set_project_characters(params[:id], body.is_a?(Hash) ? body["characters"] : nil, known)
+        halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
+
+        json_response(res)
+      end
+
+      # --- Timeline Trim (in_sec / out_sec per scene) ---
+
+      post "/api/projects/:id/assets/:asset_id/trim" do
+        res = self.class.store.trim_asset(params[:id], params[:asset_id], json_body)
         halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
 
         json_response(res)

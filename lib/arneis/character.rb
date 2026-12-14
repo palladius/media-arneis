@@ -6,6 +6,13 @@ require "date"
 module Arneis
   class Character
     CHARACTERS_DIR = File.expand_path("../../data/characters", __dir__)
+    # Nano Banana handles several refs well; more than ~6 per person adds latency without gains.
+    MAX_CONSISTENCY_IMAGES = 6
+    IMAGE_GLOB = "*.{png,jpg,jpeg,webp,PNG,JPG,JPEG,WEBP}"
+    # Hard identity facts that must survive any prompt rewrite (beyond the YAML visual_look).
+    DEFAULT_IDENTITY_NOTES = {
+      "riccardo" => "CLEAN-SHAVEN face: absolutely no beard, no mustache, no stubble."
+    }.freeze
 
     attr_reader :name, :nickname, :surname, :personality, :visual_look, :consistency_images_dir, :id, :emoji, :nationality_emoji
 
@@ -62,7 +69,16 @@ module Arneis
     end
 
     def prompt_context
-      "Character Name: #{name}. Personality: #{personality}. Visual Look: #{visual_look}"
+      ctx = "Character Name: #{name}. Personality: #{personality}. Visual Look: #{visual_look}"
+      notes = identity_notes
+      notes ? "#{ctx}. Identity: #{notes}" : ctx
+    end
+
+    # Non-negotiable identity constraints (e.g. Riccardo is always clean-shaven).
+    def identity_notes
+      notes = @data["identity_notes"].to_s.strip
+      notes = DEFAULT_IDENTITY_NOTES[id].to_s if notes.empty?
+      notes.empty? ? nil : notes
     end
 
     def image_count
@@ -77,7 +93,15 @@ module Arneis
       consistency_images
     end
 
-    def consistency_images
+    # Reference photos for character consistency: deterministic (sorted) and capped.
+    def consistency_images(limit: MAX_CONSISTENCY_IMAGES)
+      images = raw_consistency_images.sort_by { |f| File.basename(f) }
+      limit ? images.first(limit) : images
+    end
+
+    private
+
+    def raw_consistency_images
       if id == "riccardo"
         # Check portable skill asset paths first, then fall back to local character folder
         candidate_bases = [
@@ -105,9 +129,7 @@ module Arneis
 
       return [] unless Dir.exist?(dir)
       # Get images but exclude hidden files
-      Dir.glob(File.join(dir, "*.{png,jpg,jpeg}")).reject { |f| File.basename(f).start_with?(".") }
+      Dir.glob(File.join(dir, IMAGE_GLOB)).uniq.reject { |f| File.basename(f).start_with?(".") }
     end
-
-    private
   end
 end

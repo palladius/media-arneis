@@ -32,9 +32,12 @@ module Arneis
         required(:spec).hash do
           required(:project_title).filled(:string)
           optional(:output_filename).filled(:string)
+          # Character ids (data/characters/<id>) kept consistent across scenes via keyframes
+          optional(:characters).array(:string)
           required(:scenes).array(:hash) do
             required(:scene).filled(:integer)
             required(:description).filled(:string)
+            optional(:characters).array(:string) # per-scene override ([] = nobody)
           end
           optional(:background_music).hash do
             required(:prompt).filled(:string)
