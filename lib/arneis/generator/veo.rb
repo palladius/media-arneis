@@ -27,12 +27,14 @@ module Arneis
         }
 
         success = false
+        error_line = nil
         Open3.popen3(env, *cmd_args) do |stdin, stdout, stderr, wait_thr|
           stdin.close
 
           t_err = Thread.new do
             while line = stderr.gets
               puts "    [VEO SCRIPT] #{line.strip}"
+              error_line = line.strip.sub(/^.*?Error:\s*/, "") if line.include?("Error:")
             end
           rescue IOError
           end
@@ -54,15 +56,37 @@ module Arneis
         if success && File.exist?(output_file)
           puts Rainbow("  ✅ [VEO] Video retrieved successfully!").green
           {status: "done", file: output_file}
+        elsif error_line
+          # Terminal API error (e.g. content policy): stop polling instead of spinning forever
+          puts Rainbow("  ❌ [VEO] Operation failed: #{error_line}").red
+          {status: "failed", message: Config.sanitize(error_line)}
         else
           {status: "polling"}
         end
       end
 
-      def generate(prompt, output_file, timeout: 600, asset_id: nil, async: false)
+      # Human-friendly hint for well-known Veo failures, shown on the Studio card.
+      def self.error_hint(message)
+        msg = message.to_s
+        if msg.include?("third-party content providers") || msg.include?("35561575")
+          "Content policy (3rd-party IP): remove names of real/copyrighted characters, celebrities or brands (e.g. Spider-Man, Mr. Bean, Tom Cruise, James Bond) and describe them generically, then Regenerate."
+        elsif msg =~ /safety|blocked|prohibited|responsible ai/i
+          "Safety filter: soften violence/minors/realistic-person details in the description, then Regenerate."
+        elsif msg.include?("404") || msg.include?("NOT_FOUND")
+          "Model not available in this project/region: pick another video model."
+        elsif msg =~ /quota|429|RESOURCE_EXHAUSTED/i
+          "Quota exhausted: wait a minute and Regenerate."
+        end
+      end
+
+      def generate(prompt, output_file, timeout: 600, asset_id: nil, async: false, model: nil)
         return maybe_mock(output_file, :video, prompt) if dryrun?
 
-        receipt = AssetReceipt.new(asset_id: asset_id || "video_#{Time.now.to_i}", model: @model, prompt: prompt)
+        model ||= @model
+        unless ModelCatalog.find(:video, model).nil? || ModelCatalog.supported?(:video, model)
+          raise "Video model #{model} is not wired yet in arnectl (needs the interactions backend). Pick another model."
+        end
+        receipt = AssetReceipt.new(asset_id: asset_id || "video_#{Time.now.to_i}", model: model, prompt: prompt)
 
         # Throttling
         @@launch_mutex.synchronize do
@@ -82,7 +106,7 @@ module Arneis
         puts Rainbow("  🎥 [VEO] Starting real video generation via Python script (Async: #{async})...").magenta
 
         # Call script using safe argument array
-        cmd_args = ["uv", "run", Config.veo_script, prompt.to_s, "-o", output_file]
+        cmd_args = ["uv", "run", Config.veo_script, prompt.to_s, "-o", output_file, "-m", model.to_s]
         cmd_args << "--async-only" if async
 
         env = {

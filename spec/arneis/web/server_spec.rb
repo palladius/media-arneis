@@ -190,6 +190,111 @@ RSpec.describe Arneis::Web::Server do
     end
   end
 
+  describe "model selector" do
+    it "GET /api/models returns the catalog with kinds incl. the video default" do
+      get "/api/models"
+      expect(last_response.status).to eq(200)
+      data = JSON.parse(last_response.body)
+      expect(data["kinds"].keys).to include("text", "video", "image", "music")
+      expect(data["kinds"]["video"]["default"]).to eq(Arneis::ModelCatalog.default_id("video"))
+      expect(data["kinds"]["video"]["models"].map { |m| m["id"] }).to include("veo-3.1-generate-001")
+      expect(data).to include("stale", "age_days", "updated_at")
+    end
+
+    it "exposes effective models (catalog defaults) on GET project" do
+      get "/api/projects/#{proj_id}"
+      proj = JSON.parse(last_response.body)
+      expect(proj["models"]["video"]).to eq(Arneis::ModelCatalog.default_id("video"))
+      expect(proj).to have_key("models_catalog_stale")
+    end
+
+    it "persists a valid model in .state.yaml and returns it on GET project" do
+      post "/api/projects/#{proj_id}/models", JSON.generate({video: "veo-3.1-generate-001"}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(200)
+      body = JSON.parse(last_response.body)
+      expect(body["success"]).to be(true)
+      expect(body["models"]["video"]).to eq("veo-3.1-generate-001")
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))["models"]).to eq({"video" => "veo-3.1-generate-001"})
+
+      get "/api/projects/#{proj_id}"
+      expect(JSON.parse(last_response.body)["models"]["video"]).to eq("veo-3.1-generate-001")
+    end
+
+    it "rejects an unknown model id with 400" do
+      post "/api/projects/#{proj_id}/models", JSON.generate({video: "veo-9000"}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["error"]).to include("veo-9000")
+    end
+
+    it "rejects an unknown kind with 400 and an unknown project with 404" do
+      post "/api/projects/#{proj_id}/models", JSON.generate({hologram: "x"}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(400)
+
+      post "/api/projects/nope_project/models", JSON.generate({video: "veo-3.1-generate-001"}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(404)
+    end
+
+    it "rejects an unsupported (not wired yet) model with 400" do
+      post "/api/projects/#{proj_id}/models", JSON.generate({video: "gemini-omni-1.2-flash"}), {"CONTENT_TYPE" => "application/json"}
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["error"]).to include("not wired yet")
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))).not_to have_key("models")
+    end
+  end
+
+  describe "card titles" do
+    it "uses an explicit scene title, else derives a short title from the description" do
+      state_file = File.join(proj_dir, ".state.yaml")
+      state = YAML.load_file(state_file)
+      state["scenes"][0]["title"] = "The Castle"
+      state["scenes"][1]["description"] = "8-second cheesy 90s shot of a dark cave full of screeching bats flying around the dragon. Then more."
+      File.write(state_file, state.to_yaml)
+
+      get "/api/projects/#{proj_id}"
+      assets = JSON.parse(last_response.body)["assets"]
+      expect(assets[0]["label"]).to eq("The Castle")
+      expect(assets[0]["position"]).to eq(1)
+      derived = assets[1]["label"]
+      expect(derived).not_to match(/\AScene \d+\z/)
+      expect(derived).to start_with("A dark cave").or start_with("Dark cave")
+      expect(derived.length).to be <= 49
+    end
+  end
+
+  describe "caching and SSE dedup" do
+    it "serves studio.html with no-store and versioned asset URLs" do
+      get "/studio.html"
+      expect(last_response.status).to eq(200)
+      expect(last_response.headers["Cache-Control"]).to include("no-store")
+      expect(last_response.body).to match(%r{/studio\.js\?v=[^"]+"})
+      expect(last_response.body).to match(%r{/studio\.css\?v=[^"]+"})
+    end
+
+    it "serves static studio.js with no-store" do
+      get "/studio.js"
+      expect(last_response.status).to eq(200)
+      expect(last_response.headers["Cache-Control"]).to include("no-store")
+    end
+
+    it "computes a state signature that ignores mtime and job logs" do
+      a = {id: "x", updated_at: "t1", job: {running: true, logs: ["a"]}}
+      b = {id: "x", updated_at: "t2", job: {running: true, logs: ["a", "b"]}}
+      expect(described_class.state_signature(a)).to eq(described_class.state_signature(b))
+      expect(described_class.state_signature(a)).not_to eq(described_class.state_signature(a.merge(id: "y")))
+    end
+  end
+
+  it "exposes error_hint on failed assets" do
+    state_file = File.join(proj_dir, ".state.yaml")
+    state = YAML.load_file(state_file)
+    state["scenes"][1].merge!("status" => "failed", "error" => "blocked by third-party content providers", "error_hint" => "Remove names of copyrighted characters")
+    File.write(state_file, state.to_yaml)
+
+    get "/api/projects/#{proj_id}"
+    scene2 = JSON.parse(last_response.body)["assets"].find { |a| a["id"] == "scene_2" }
+    expect(scene2["error_hint"]).to eq("Remove names of copyrighted characters")
+  end
+
   it "transcribes uploaded voice audio via Gemini" do
     gemini_double = instance_double(Arneis::Generator::Gemini)
     allow(Arneis::Generator::Gemini).to receive(:new).and_return(gemini_double)

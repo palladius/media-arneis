@@ -13,6 +13,8 @@ module Arneis
       set :public_folder, File.expand_path("public", __dir__)
       set :out_dir, File.expand_path("../../../out", __dir__)
       set :server, :puma
+      # Static assets (studio.js / studio.css) must never be served stale after an upgrade.
+      set :static_cache_control, [:no_store]
       set :logging, false
       set :protection, except: :json_csrf
       set :host_authorization, permitted_hosts: %w[localhost 127.0.0.1 ::1 example.org .local]
@@ -31,6 +33,25 @@ module Arneis
           @stores = {}
           @job_runner = nil
         end
+
+        # Stable signature of a project snapshot, excluding volatile fields (mtime, job log buffer).
+        def state_signature(snap)
+          return "null" unless snap
+
+          stable = snap.except(:updated_at)
+          stable[:job] = stable[:job].except(:logs) if stable[:job].is_a?(Hash)
+          JSON.generate(stable)
+        end
+
+        # Cache-buster for /studio.js + /studio.css: app version + latest asset mtime.
+        def asset_version
+          pub = settings.public_folder
+          mtime = %w[studio.js studio.css].map { |f|
+            path = File.join(pub, f)
+            File.exist?(path) ? File.mtime(path).to_i : 0
+          }.max
+          "#{Arneis::VERSION}-#{mtime}"
+        end
       end
 
       helpers do
@@ -48,20 +69,30 @@ module Arneis
           content_type :json
           JSON.generate(obj)
         end
+
+        # Serves an HTML page with no-store + versioned /studio.js and /studio.css URLs (defeats stale browser caches).
+        def html_page(name)
+          v = self.class.asset_version
+          html = File.read(File.join(settings.public_folder, name))
+            .gsub(%r{(src|href)="/studio\.(js|css)(\?v=[^"]*)?"}) { "#{$1}=\"/studio.#{$2}?v=#{v}\"" }
+          cache_control :no_store
+          content_type :html
+          html
+        end
       end
 
       # --- HTML Pages (Permalink-first) ---
 
       get "/" do
-        send_file File.join(settings.public_folder, "synoptic.html")
+        html_page("synoptic.html")
       end
 
       get "/synoptic.html" do
-        send_file File.join(settings.public_folder, "synoptic.html")
+        html_page("synoptic.html")
       end
 
       get "/studio.html" do
-        send_file File.join(settings.public_folder, "studio.html")
+        html_page("studio.html")
       end
 
       # --- Operational Health ---
@@ -74,6 +105,19 @@ module Arneis
           out_dir: settings.out_dir,
           repo_url: "https://github.com/palladius/media-arneis"
         })
+      end
+
+      # --- Model Catalog (etc/models.yaml) ---
+
+      get "/api/models" do
+        json_response(Arneis::ModelCatalog.to_api.merge(warning: Arneis::ModelCatalog.staleness_warning))
+      end
+
+      post "/api/projects/:id/models" do
+        res = self.class.store.set_project_models(params[:id], json_body)
+        halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
+
+        json_response(res)
       end
 
       # --- Projects API ---
@@ -113,10 +157,21 @@ module Arneis
           out.callback { runner.unsubscribe(project_id, queue) }
           out.errback { runner.unsubscribe(project_id, queue) }
 
+          # Only emit a `state` event when the project actually changed vs the last one sent on THIS stream
+          # (ignores volatile fields: file mtime and the ever-growing job log buffer, which flows via `log` events).
+          last_sig = nil
+          emit_state = lambda do
+            snap = store.get_project(project_id)
+            snap[:job] = runner.status(project_id) if snap
+            sig = self.class.state_signature(snap)
+            next if sig == last_sig
+
+            last_sig = sig
+            out << "event: state\ndata: #{JSON.generate(snap)}\n\n"
+          end
+
           # Initial snapshot
-          initial = store.get_project(project_id)
-          initial[:job] = runner.status(project_id) if initial
-          out << "event: state\ndata: #{JSON.generate(initial)}\n\n"
+          emit_state.call
 
           last_mtime = File.exist?(state_file) ? File.mtime(state_file).to_f : 0.0
 
@@ -128,11 +183,7 @@ module Arneis
               until queue.empty?
                 ev = queue.pop(true)
                 out << "event: #{ev[:type]}\ndata: #{JSON.generate(ev)}\n\n"
-                if %w[job_started job_finished].include?(ev[:type])
-                  snap = store.get_project(project_id)
-                  snap[:job] = runner.status(project_id) if snap
-                  out << "event: state\ndata: #{JSON.generate(snap)}\n\n"
-                end
+                emit_state.call if %w[job_started job_finished].include?(ev[:type])
               end
 
               # Detect .state.yaml updates on disk
@@ -140,9 +191,7 @@ module Arneis
                 cur_mtime = File.mtime(state_file).to_f
                 if cur_mtime != last_mtime
                   last_mtime = cur_mtime
-                  snap = store.get_project(project_id)
-                  snap[:job] = runner.status(project_id) if snap
-                  out << "event: state\ndata: #{JSON.generate(snap)}\n\n"
+                  emit_state.call
                 end
               end
 
@@ -285,6 +334,13 @@ module Arneis
       end
 
       private
+
+      # HTML pages go through html_page (no-store + versioned asset URLs) instead of the raw static handler.
+      def static!(options = {})
+        return if request.path_info.end_with?(".html")
+
+        super
+      end
 
       def transcribe_audio_file(audio_path, mime_type)
         if Arneis::Config.dryrun?

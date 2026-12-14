@@ -1,0 +1,88 @@
+# Arneis media model catalog — single source of truth for model defaults and the Studio model selector.
+#
+# Update procedure (keep it boring):
+#   1. Check what's new: `gemini-models` (AI Studio list) + the `gemini-model-selector` skill.
+#   2. Verify Vertex availability for our project/region (models are NOT the same as on AI Studio!).
+#   3. Edit entries below and bump `updated_at` (YYYY-MM-DD).
+# `just test` prints a WARNING when `updated_at` is older than `max_age_days`.
+#
+# Resolution order for defaults: ENV override (e.g. ARNEIS_VEO_DEFAULT_MODEL) > this file > hardcoded fallback.
+# Backend 'vertex' == Vertex AI via ADC (no Gemini API keys). Region is the Vertex location that actually serves it.
+
+updated_at: "2026-12-14"
+max_age_days: 30
+verified_project: ric-cccwiki
+
+kinds:
+  text:
+    default: gemini-4-hydrogen
+    models:
+      - id: gemini-4-hydrogen
+        label: Gemini 4 Hydrogen
+        region: global
+        thinking_level: medium
+        notes: Default 1M-ctx daily driver (prompt enhancing, evals, routing).
+      - id: gemini-4-neon
+        label: Gemini 4 Neon
+        region: global
+        thinking_level: medium
+        notes: Faster frontier reasoning, pricier.
+      - id: gemini-3.5-flash-lite
+        label: Gemini 3.5 Flash-Lite
+        region: global
+        notes: Cheapest high-throughput option.
+
+  video:
+    default: veo-3.1-fast-generate-001
+    models:
+      - id: veo-3.1-fast-generate-001
+        label: Veo 3.1 Fast
+        region: us-central1
+        api: generate_videos
+        max_seconds: 8
+        cost_tier: "$$"
+        notes: Default. 8s clips with native audio, fastest/cheapest Veo.
+      - id: veo-3.1-generate-001
+        label: Veo 3.1
+        region: us-central1
+        api: generate_videos
+        max_seconds: 8
+        cost_tier: "$$$"
+        notes: Higher-quality Veo 3.1.
+      - id: gemini-omni-1.2-flash
+        label: Gemini Omni 1.2 Flash
+        region: global
+        api: interactions
+        max_seconds: 15
+        cost_tier: "$$$$"
+        supported: false
+        notes: 3-15s clips (extend to 30s), up to 6 reference images; needs client.interactions backend (not wired yet).
+
+  image:
+    default: gemini-nano-banana-2.1
+    models:
+      - id: gemini-nano-banana-2.1
+        label: Nano Banana 2.1
+        region: global
+        notes: Default. Up to 14 reference images for character consistency.
+      - id: gemini-nano-banana-3
+        label: Nano Banana 3
+        region: global
+        cost_tier: "$$$"
+        notes: 1K-8K, RGBA transparency, layer decomposition.
+      - id: gemini-3-pro-image
+        label: Nano Banana Pro
+        region: global
+        notes: Studio photorealism and typography.
+
+  music:
+    default: lyria-3-clip-preview
+    models:
+      - id: lyria-3-clip-preview
+        label: Lyria 3 Clip (30s)
+        region: global
+        notes: Default background clips.
+      - id: lyria-3-pro-preview
+        label: Lyria 3 Pro (2-3 min songs)
+        region: global
+        notes: Full songs with lyrics and vocals.

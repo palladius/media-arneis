@@ -117,9 +117,12 @@ module Arneis
             res = veo_generator.check_status(latest_state_scene["operation_id"], veo_output)
             if res[:status] == "done"
               validate_scene(scene, veo_output) # Validate after it's done polling
+            elsif res[:status] == "failed"
+              update_scene_status(scene["scene"], "failed", res[:message])
             end
             res
           else
+            update_scene_status(scene["scene"], "failed", "No operation_id found for polling")
             {status: "failed", message: "No operation_id found for polling"}
           end
         end
@@ -146,12 +149,15 @@ module Arneis
             prompt_request += "\n\nCRITICAL DIRECTOR FEEDBACK (MUST APPLY): #{feedback_text}"
           end
 
-          enhance_instruction = "You are an expert video prompt engineer for Veo. Rewrite the scene into ONE single, vivid, cinematic video prompt (max ~120 words). Output ONLY that prompt: no options, no headings, no markdown, no preamble."
+          enhance_instruction = "You are an expert video prompt engineer for Veo. Rewrite the scene into ONE single, vivid, cinematic video prompt (max ~120 words). " \
+            "NEVER name copyrighted characters, celebrities, real people, films or brands (e.g. Spider-Man, Mr. Bean, Tom Cruise, James Bond, Mission Impossible): " \
+            "describe them generically instead (e.g. 'a masked acrobatic hero in a red-and-blue suit', 'a clumsy deadpan comedian in a tweed jacket'). " \
+            "Output ONLY that prompt: no options, no headings, no markdown, no preamble."
           enhancement = gemini_generator.generate(prompt_request, system_instruction: enhance_instruction)
           enhanced_prompt = enhancement[:content]
           File.write(File.join(scene_dir, "prompt.txt"), enhanced_prompt)
 
-          res = veo_generator.generate(enhanced_prompt, veo_output, asset_id: "Scene#{scene["scene"]}.video", async: true)
+          res = veo_generator.generate(enhanced_prompt, veo_output, asset_id: "Scene#{scene["scene"]}.video", async: true, model: selected_model(:video))
 
           if res[:status] == "polling"
             update_scene_status(scene["scene"], "polling", nil, res[:operation_id])
@@ -336,6 +342,13 @@ module Arneis
       end
     end
 
+    def selected_model(kind)
+      state = YAML.load_file(File.join(File.expand_path(@output_path), ".state.yaml"))
+      state.dig("models", kind.to_s) || ((kind.to_s == "video") ? Models::VEO_DEFAULT : ModelCatalog.default_id(kind))
+    rescue
+      (kind.to_s == "video") ? Models::VEO_DEFAULT : ModelCatalog.default_id(kind)
+    end
+
     def final_project_status
       state = YAML.load_file(File.join(File.expand_path(@output_path), ".state.yaml"))
       statuses = (state["scenes"] || []).map { |s| s["status"] }
@@ -365,11 +378,17 @@ module Arneis
           scene["status"] = status
           if status == "in_progress"
             scene["started_at"] = Time.now.iso8601
-            scene["model"] = Models::VEO_DEFAULT
+            scene["model"] = selected_model(:video)
             scene.delete("error")
           end
           scene["finished_at"] = Time.now.iso8601 if %w[done verified failed].include?(status)
           scene["error"] = error_msg if error_msg
+          if error_msg
+            hint = Generator::Veo.error_hint(error_msg)
+            hint ? (scene["error_hint"] = hint) : scene.delete("error_hint")
+          elsif status == "in_progress"
+            scene.delete("error_hint")
+          end
           scene["operation_id"] = operation_id if operation_id
         end
         File.write(state_file, state.to_yaml)

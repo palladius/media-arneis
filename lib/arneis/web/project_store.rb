@@ -76,12 +76,49 @@ module Arneis
           updated_at: File.mtime(state_file).iso8601,
           total_cost_usd: total_cost,
           needs_remux: needs_remux,
-          primary_media_url: primary_rel ? "/media/#{project_id}/#{primary_rel}" : nil,
+          primary_media_url: primary_rel ? "/media/#{project_id}/#{primary_rel}?v=#{File.mtime(File.join(dir, primary_rel)).to_i}" : nil,
           primary_media_type: primary_rel&.end_with?(".mp4") ? "video" : "other",
           background_music: build_music_asset(project_id, dir, state),
           montage: montage_state,
+          models: effective_models(state),
+          models_catalog_stale: Arneis::ModelCatalog.stale?,
           assets: assets
         }
+      end
+
+      # Persists the per-project model selection under state["models"] (string keys), e.g. {"video" => "veo-3.1-generate-001"}.
+      def set_project_models(project_id, patch)
+        dir = safe_project_dir(project_id)
+        state_file = dir && File.join(dir, ".state.yaml")
+        return {success: false, status: "not_found", error: "Project not found"} unless state_file && File.exist?(state_file)
+        return {success: false, status: "invalid", error: "Body must be a JSON object like {\"video\": \"<model_id>\"}"} unless patch.is_a?(Hash) && !patch.empty?
+
+        patch.each do |kind, id|
+          kind = kind.to_s
+          unless Arneis::ModelCatalog::KINDS.include?(kind)
+            return {success: false, status: "invalid", error: "Unknown model kind '#{kind}' (allowed: #{Arneis::ModelCatalog::KINDS.join(", ")})"}
+          end
+          unless Arneis::ModelCatalog.find(kind, id.to_s)
+            return {success: false, status: "invalid", error: "Unknown #{kind} model '#{id}' (not in etc/models.yaml)"}
+          end
+          unless Arneis::ModelCatalog.supported?(kind, id.to_s)
+            return {success: false, status: "invalid", error: "#{kind} model '#{id}' is not wired yet (supported: false in etc/models.yaml)"}
+          end
+        end
+
+        @mutex.synchronize do
+          state = YAML.load_file(state_file) || {}
+          models = state["models"].is_a?(Hash) ? state["models"] : {}
+          patch.each { |kind, id| models[kind.to_s] = id.to_s }
+          state["models"] = models
+          File.write(state_file, state.to_yaml)
+          {success: true, models: effective_models(state)}
+        end
+      end
+
+      def effective_models(state)
+        overrides = (state.is_a?(Hash) && state["models"].is_a?(Hash)) ? state["models"] : {}
+        Arneis::ModelCatalog::KINDS.to_h { |k| [k, overrides[k] || Arneis::ModelCatalog.default_id(k)] }
       end
 
       def update_asset_state(project_id, asset_id, patch)
@@ -330,27 +367,69 @@ module Arneis
             num = scene["scene"]
             aid = "scene_#{num}"
             rel = "video/scene_#{num}/video.mp4"
-            build_asset_entry(project_id, dir, aid, idx + 1, "video", "Scene #{num}", scene, rel)
+            build_asset_entry(project_id, dir, aid, idx + 1, "video", asset_title(scene, "Scene #{num}"), scene, rel)
           end
         elsif state["pages"]
           state["pages"].each_with_index.map do |page, idx|
             num = page["page"]
             aid = "page_#{num}"
             rel = "pages/page_#{num}/illustration.png"
-            build_asset_entry(project_id, dir, aid, idx + 1, "image", "Page #{num}", page, rel)
+            build_asset_entry(project_id, dir, aid, idx + 1, "image", asset_title(page, "Page #{num}"), page, rel)
           end
         elsif state["slides"]
           state["slides"].each_with_index.map do |slide, idx|
             aid = "slide_#{idx}"
             fname = slide.dig("image", "filename") || "slide_#{format("%02d", idx + 1)}_illustration.png"
             rel = "assets/#{fname}"
-            build_asset_entry(project_id, dir, aid, idx + 1, "image", slide["title"] || "Slide #{idx + 1}", slide, rel)
+            build_asset_entry(project_id, dir, aid, idx + 1, "image", asset_title(slide, "Slide #{idx + 1}"), slide, rel)
           end
         elsif state["image"]
           [build_asset_entry(project_id, dir, "image", 1, "image", "Character Portrait", state["image"], "character_image.png")]
         else
           []
         end
+      end
+
+      TITLE_MAX_CHARS = 48
+      TITLE_MAX_WORDS = 7
+      TITLE_BOILERPLATE = [
+        /\A(a|an|the)\s+/i,
+        /\A\d+(\.\d+)?[- ]?(second|sec|s)\b[- ]*/i,
+        /\A(cheesy|cinematic|epic|retro|vintage)\s+/i,
+        /\A\d0s\s+/i,
+        /\A(shot|scene|clip|video|image|illustration|picture|photo)\s+(of|showing|with)\s+/i
+      ].freeze
+
+      # Human card title: explicit `title` key, else a short title derived from the description, else the fallback.
+      def asset_title(item, fallback)
+        explicit = item["title"].to_s.strip
+        return explicit unless explicit.empty?
+
+        derived = derive_title(item["description"] || item["prompt"])
+        derived.empty? ? fallback : derived
+      end
+
+      def derive_title(text)
+        s = text.to_s.gsub(/\s+/, " ").strip
+        return "" if s.empty?
+
+        s = s.split(/(?<=[.!?;:])\s/).first.to_s
+        loop do
+          before = s
+          TITLE_BOILERPLATE.each { |re| s = s.sub(re, "") }
+          break if s == before
+        end
+        words = s.split
+        truncated = words.size > TITLE_MAX_WORDS
+        s = words.first(TITLE_MAX_WORDS).join(" ").sub(/[\s.,;:!?\-–—]+\z/, "")
+        if s.length > TITLE_MAX_CHARS
+          s = s[0, TITLE_MAX_CHARS - 1].sub(/\s+\S*\z/, "")
+          truncated = true
+        end
+        return "" if s.empty?
+
+        s = s[0].upcase + s[1..]
+        truncated ? "#{s}…" : s
       end
 
       def build_music_asset(project_id, dir, state)
@@ -382,6 +461,7 @@ module Arneis
           enhanced_prompt: enhanced_prompt,
           status: item["status"] || "pending",
           error: item["error"],
+          error_hint: item["error_hint"],
           operation_id: item["operation_id"],
           has_media: has_media,
           is_mock: is_mock,
