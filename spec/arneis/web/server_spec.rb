@@ -129,6 +129,67 @@ RSpec.describe Arneis::Web::Server do
     expect(File.read(File.join(proj_dir, "video", "scene_2", "video.mp4"))).to eq("VIDEO_BYTES_2")
   end
 
+  describe "POST /api/projects/:id/assets/:asset_id/regenerate" do
+    it "archives the current take to .trash/ and resets the asset to pending without new feedback" do
+      File.write(File.join(proj_dir, "video", "scene_2", "prompt.txt"), "PROMPT_2")
+      state_file = File.join(proj_dir, ".state.yaml")
+      state = YAML.load_file(state_file)
+      state["scenes"][1].merge!("feedback" => "no bats", "feedback_history" => [{"ts" => "t0", "text" => "no bats"}],
+        "error" => "boom", "operation_id" => "op-1", "started_at" => "s", "finished_at" => "f")
+      File.write(state_file, state.to_yaml)
+
+      post "/api/projects/#{proj_id}/assets/scene_2/regenerate"
+      expect(last_response.status).to eq(200)
+      body = JSON.parse(last_response.body)
+      expect(body["success"]).to be(true)
+      expect(body["asset_id"]).to eq("scene_2")
+      expect(body["job"]).to be_nil
+
+      trash_dirs = Dir.glob(File.join(proj_dir, ".trash", "*_scene_2"))
+      expect(trash_dirs.size).to eq(1)
+      expect(File.read(File.join(trash_dirs.first, "video.mp4"))).to eq("VIDEO_BYTES_2")
+      expect(File.exist?(File.join(trash_dirs.first, "prompt.txt"))).to be(true)
+      expect(File.exist?(File.join(proj_dir, "video", "scene_2", "video.mp4"))).to be(false)
+
+      new_state = YAML.load_file(state_file)
+      scene2 = new_state["scenes"][1]
+      expect(scene2["status"]).to eq("pending")
+      expect(scene2.keys).not_to include("error", "operation_id", "started_at", "finished_at")
+      expect(scene2["feedback"]).to eq("no bats")
+      expect(scene2["feedback_history"].size).to eq(1)
+      expect(new_state["montage"]["status"]).to eq("pending")
+      expect(new_state["status"]).to eq("in_progress")
+      expect(new_state["scenes"][0]["status"]).to eq("verified")
+
+      get "/api/projects/#{proj_id}"
+      asset = JSON.parse(last_response.body)["assets"].find { |a| a["id"] == "scene_2" }
+      expect(asset["trash_takes"].size).to eq(1)
+    end
+
+    it "returns 409 for a locked asset and leaves files untouched" do
+      post "/api/projects/#{proj_id}/assets/scene_2/state",
+        JSON.generate({locked: true}), {"CONTENT_TYPE" => "application/json"}
+
+      post "/api/projects/#{proj_id}/assets/scene_2/regenerate"
+      expect(last_response.status).to eq(409)
+      body = JSON.parse(last_response.body)
+      expect(body["success"]).to be(false)
+      expect(body["status"]).to eq("locked")
+      expect(File.read(File.join(proj_dir, "video", "scene_2", "video.mp4"))).to eq("VIDEO_BYTES_2")
+      expect(Dir.exist?(File.join(proj_dir, ".trash"))).to be(false)
+      expect(YAML.load_file(File.join(proj_dir, ".state.yaml"))["scenes"][1]["status"]).to eq("done")
+    end
+
+    it "returns 404 for an unknown asset or project" do
+      post "/api/projects/#{proj_id}/assets/scene_99/regenerate"
+      expect(last_response.status).to eq(404)
+      expect(JSON.parse(last_response.body)["success"]).to be(false)
+
+      post "/api/projects/nope_project/assets/scene_1/regenerate"
+      expect(last_response.status).to eq(404)
+    end
+  end
+
   it "transcribes uploaded voice audio via Gemini" do
     gemini_double = instance_double(Arneis::Generator::Gemini)
     allow(Arneis::Generator::Gemini).to receive(:new).and_return(gemini_double)
