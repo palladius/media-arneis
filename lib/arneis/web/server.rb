@@ -208,6 +208,24 @@ module Arneis
         json_response(res)
       end
 
+      # --- Rigenera: re-run generation for one asset (no new feedback) ---
+
+      post "/api/projects/:id/assets/:asset_id/regenerate" do
+        res = self.class.store.regenerate_asset(params[:id], params[:asset_id])
+        unless res[:success]
+          status_code = (res[:status] == "locked") ? 409 : 404
+          halt status_code, json_response(res)
+        end
+
+        job_res = nil
+        if ENV["RSPEC_RUNNING"] != "true"
+          proj_dir = self.class.store.safe_project_dir(params[:id])
+          job_res = self.class.job_runner.spawn_arnectl(params[:id], "resume", proj_dir)
+        end
+
+        json_response({success: true, asset_id: res[:asset_id], trashed: res[:trashed], job: job_res})
+      end
+
       # --- Restore Previous Take from .trash/ ---
 
       post "/api/projects/:id/assets/:asset_id/restore" do

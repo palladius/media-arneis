@@ -3,18 +3,22 @@
 
 module Arneis
   module Models
-    # Gemini Text & Evals
-    GEMINI_FLASH = ENV["ARNEIS_FLASH_MODEL"] || "gemini-2.5-flash"
-    GEMINI_PRO = ENV["ARNEIS_PRO_MODEL"] || "gemini-2.5-pro"
+    # All defaults verified available on Vertex AI (ADC, no GAK) for ric-cccwiki on 2026-12-14.
+    # Gemini Text & Evals (Gemini 2.5 is legacy/auto-routed since 2026-12-01)
+    GEMINI_FLASH = ENV["ARNEIS_FLASH_MODEL"] || "gemini-4-hydrogen"
+    GEMINI_PRO = ENV["ARNEIS_PRO_MODEL"] || "gemini-4-neon"
 
-    # Generic main model (defaults to flash 2.5)
+    # Generic main model
     MAIN = ENV["ARNEIS_MAIN_MODEL"] || GEMINI_FLASH
 
-    # Veo Video Generation
-    VEO_2 = ENV["ARNEIS_VEO_2_MODEL"] || "veo-2.0-generate-001"
-    VEO_DEFAULT = ENV["ARNEIS_VEO_DEFAULT_MODEL"] || "veo-3.0-generate-001"
+    # Gemini 4 thinking level for text/eval calls: low | medium | high | xhigh (empty string disables)
+    THINKING_LEVEL = ENV.fetch("ARNEIS_THINKING_LEVEL", "medium")
 
-    # Lyria Music Generation
+    # Veo Video Generation (Veo 2/3.0 deprecated 2026-06-30 -> 404 on Vertex)
+    VEO_2 = ENV["ARNEIS_VEO_2_MODEL"] || "veo-3.1-fast-generate-001"
+    VEO_DEFAULT = ENV["ARNEIS_VEO_DEFAULT_MODEL"] || "veo-3.1-fast-generate-001"
+
+    # Lyria Music Generation (served from the Vertex 'global' location)
     LYRIA_CLIP = ENV["ARNEIS_LYRIA_CLIP_MODEL"] || "lyria-3-clip-preview"
     LYRIA_DEFAULT = ENV["ARNEIS_LYRIA_DEFAULT_MODEL"] || "lyria-3-pro-preview"
 
@@ -22,8 +26,8 @@ module Arneis
     CHIRP_2 = ENV["ARNEIS_CHIRP_2_MODEL"] || "chirp_2"
     CHIRP_DEFAULT = ENV["ARNEIS_CHIRP_DEFAULT_MODEL"] || "chirp_3"
 
-    # Imagen / Nano Banana
-    IMAGEN_DEFAULT = ENV["ARNEIS_IMAGEN_MODEL"] || "gemini-3.1-flash-image-preview"
+    # Nano Banana (image gen/edit with up to 14 reference images for character consistency)
+    IMAGEN_DEFAULT = ENV["ARNEIS_IMAGEN_MODEL"] || "gemini-nano-banana-2.1"
   end
 
   # Resource Pricing (Rough estimates)

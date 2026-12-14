@@ -182,6 +182,51 @@ module Arneis
         end
       end
 
+      # "Rigenera": archive the current take of one asset into .trash/ and reset it
+      # to pending WITHOUT new feedback (existing feedback/feedback_history are kept).
+      # Uses the same .trash/<ts>_<asset_id>/ layout as Arneis::Cli#feedback.
+      def regenerate_asset(project_id, asset_id)
+        dir = safe_project_dir(project_id)
+        return {success: false, status: "not_found", error: "Project not found"} unless dir
+
+        asset_id = asset_id.to_s
+        @mutex.synchronize do
+          state_file = File.join(dir, ".state.yaml")
+          state = YAML.load_file(state_file)
+          target = find_state_item(state, asset_id)
+          return {success: false, status: "not_found", error: "Asset not found: #{asset_id}"} unless target.is_a?(Hash)
+          if target["locked"]
+            return {success: false, status: "locked", error: "Asset #{asset_id} is locked. Unlock it first."}
+          end
+
+          trash_dir = File.join(dir, ".trash", "#{Time.now.strftime("%Y%m%d_%H%M%S")}_#{asset_id}")
+          trashed = regenerate_trash_candidates(dir, asset_id).select { |f| File.exist?(f) }
+          unless trashed.empty?
+            FileUtils.mkdir_p(trash_dir)
+            trashed.each { |f| FileUtils.mv(f, File.join(trash_dir, File.basename(f))) }
+          end
+
+          target["status"] = "pending"
+          %w[error operation_id started_at finished_at].each { |k| target.delete(k) }
+
+          %w[montage post_production_gif final_story_assembly].each do |k|
+            state[k]["status"] = "pending" if state[k].is_a?(Hash)
+          end
+          state.each do |k, v|
+            v["status"] = "pending" if k.start_with?("final_audio_") && v.is_a?(Hash)
+          end
+          state["status"] = "in_progress"
+
+          File.write(state_file, state.to_yaml)
+          {
+            success: true,
+            asset_id: asset_id,
+            trashed: trashed.map { |f| File.basename(f) },
+            trash_dir: trashed.empty? ? nil : File.basename(trash_dir)
+          }
+        end
+      end
+
       def record_feedback(project_id, prompt:, target_id: nil, force: false)
         dir = safe_project_dir(project_id)
         return {success: false, error: "Project not found"} unless dir
@@ -475,6 +520,22 @@ module Arneis
           return "pages/page_#{num}/illustration.png"
         end
         nil
+      end
+
+      # Same file set Arneis::Cli#feedback moves into .trash/ for each asset type.
+      def regenerate_trash_candidates(dir, asset_id)
+        media_rel = artifact_rel_path(asset_id)
+        return [] unless media_rel
+
+        media = File.join(dir, media_rel)
+        files = [media, "#{media}.asset.json", "#{media}.mock"]
+        if asset_id.start_with?("scene_")
+          files << File.join(File.dirname(media), "prompt.txt")
+        elsif asset_id.start_with?("page_")
+          files << File.join(File.dirname(media), "story_text.txt")
+          files << File.join(File.dirname(media), "prompt.txt")
+        end
+        files
       end
 
       def resolve_target_via_gemini(state, items, prompt)

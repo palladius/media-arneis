@@ -13,7 +13,8 @@ module Arneis
           credentials: {
             service: "vertex-ai-api",
             project_id: Config.google_cloud_project,
-            region: Config.google_cloud_region,
+            # Gemini 4 models are served from the Vertex 'global' endpoint (404 on us-central1)
+            region: ENV.fetch("ARNEIS_TEXT_REGION", "global"),
             version: "v1"
           },
           options: {model: @model, server_sent_events: false}
@@ -68,6 +69,12 @@ module Arneis
           payload[:system_instruction] = {parts: [{text: system_instruction}]}
         end
 
+        # Gemini 4 thinking mode (default MEDIUM, override via ARNEIS_THINKING_LEVEL)
+        level = Models::THINKING_LEVEL.to_s.strip
+        unless level.empty?
+          payload[:generationConfig] = {thinkingConfig: {thinkingLevel: level.upcase}}
+        end
+
         begin
           response = with_retry { @client.generate_content(payload) }
 
@@ -80,8 +87,10 @@ module Arneis
           receipt.complete!(input_tokens: in_t, output_tokens: out_t, cost_usd: cost)
           receipt.save!(output_file) if output_file
 
-          # Extract content
-          content = response["candidates"][0]["content"]["parts"][0]["text"]
+          # Extract content (skip thought-summary parts if present)
+          parts_out = response["candidates"][0]["content"]["parts"] || []
+          text_part = parts_out.reject { |p| p["thought"] }.find { |p| p["text"] } || parts_out.first
+          content = text_part["text"]
 
           {content: content, tokens: in_t + out_t, cost: cost, time: duration_from(receipt.ts_started)}
         rescue => e

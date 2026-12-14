@@ -58,7 +58,7 @@ def refine_prompt(client, model, prompt):
     try:
         # Using a reliable text model for refinement
         response = client.models.generate_content(
-            model="gemini-flash-latest", 
+            model=os.environ.get("ARNEIS_MAIN_MODEL", "gemini-4-hydrogen"),
             contents=refine_instruction
         )
         refined = response.text.strip()
@@ -80,7 +80,7 @@ def main():
     parser.add_argument("-o", "--output", type=str, required=True, help="Output file path.")
     parser.add_argument("-i", "--images", nargs='*', help="Comma-separated paths to reference images for character consistency.")
     parser.add_argument("-a", "--aspect-ratio", type=str, default="1:1", help="Aspect ratio (1:1, 4:3, 3:4, 16:9, 9:16).")
-    default_model = os.environ.get("ARNEIS_IMAGEN_MODEL", "gemini-3.1-flash-image-preview")
+    default_model = os.environ.get("ARNEIS_IMAGEN_MODEL", "gemini-nano-banana-2.1")
     parser.add_argument("-m", "--model", type=str, default=default_model, help="Model ID to use.")
     parser.add_argument("-v", "--vertex", action="store_true", default=False, help="Use Vertex AI.")
     
@@ -97,11 +97,16 @@ def main():
     perf_init = time.time()
 
     api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        print("❌ Error: GEMINI_API_KEY not set.", file=sys.stderr)
-        sys.exit(1)
-        
-    client = genai.Client(api_key=api_key)
+    if api_key and not args.vertex:
+        client = genai.Client(api_key=api_key)
+    else:
+        # Default: Vertex AI via ADC (no GAK required)
+        client = genai.Client(
+            vertexai=True,
+            project=os.getenv("GOOGLE_CLOUD_PROJECT"),
+            location=os.getenv("ARNEIS_IMAGE_REGION", "global"),
+        )
+        print(f"☁️  Using Vertex AI (ADC) project={os.getenv('GOOGLE_CLOUD_PROJECT')}", file=sys.stderr)
 
     # 0. Prompt Refinement (if enabled)
     generation_prompt = args.prompt

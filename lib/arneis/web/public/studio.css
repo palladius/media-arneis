@@ -448,6 +448,38 @@ svg.icon {
   color: var(--text);
 }
 .drag-handle:active { cursor: grabbing; }
+.drag-handle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 1;
+  justify-content: flex-end;
+}
+.card-head-meta .status-badge { flex-shrink: 0; }
+.model-chip--head {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.card-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.card-clock .icon { width: 12px; height: 12px; }
+.card-clock--live { color: var(--warn); font-weight: 600; }
+.eta-meta { font-size: 10.5px; color: var(--text-dim, var(--text-muted)); font-variant-numeric: tabular-nums; }
+.pill-btn:disabled, .pill-btn[disabled] { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
 
 .card-media {
   position: relative;
@@ -479,7 +511,32 @@ svg.icon {
   pointer-events: none;
 }
 
-/* Live Skeleton & Spinner for pending / in_progress / polling */
+/* Calm static placeholder for pending (not started) assets: no spinner, no shimmer */
+.media-idle {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+  background: var(--bg-track);
+  color: var(--text-dim, var(--text-muted));
+}
+.media-idle-icon { opacity: 0.45; display: inline-flex; }
+.media-idle-icon .icon { width: 22px; height: 22px; }
+.media-idle-label {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.media-idle-feedback { font-size: 11.5px; color: var(--text-muted); font-style: italic; }
+
+/* Live Skeleton & Spinner ONLY for in_progress / polling */
 .media-skeleton {
   width: 100%;
   height: 100%;

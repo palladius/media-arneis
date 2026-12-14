@@ -21,14 +21,14 @@ def main():
     
     args = parser.parse_args()
 
-    # Use Generative Language API when GEMINI_API_KEY is present, otherwise Vertex AI ADC
+    # Vertex AI via ADC by default (no GAK needed). Lyria is served from the 'global' location.
     if os.getenv("GEMINI_API_KEY"):
         client = genai.Client(vertexai=False)
     else:
         client = genai.Client(
             vertexai=True,
             project=os.getenv("GOOGLE_CLOUD_PROJECT"),
-            location=os.getenv("GOOGLE_CLOUD_REGION", "us-central1"),
+            location=os.getenv("ARNEIS_LYRIA_REGION", "global"),
         )
     model_name = os.environ.get("ARNEIS_LYRIA_CLIP_MODEL", "lyria-3-clip-preview")
 
