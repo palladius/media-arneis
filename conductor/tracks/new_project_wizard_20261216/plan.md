@@ -4,12 +4,12 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 
 ## Phase 1: Characters (incl. gprism private) + Drafts backend
 - [x] Task: Private character discovery `2f2e069`
-    - [ ] Write specs: `Character.all(include_private: true)` finds characters in a fake `.git-privatize/data/characters` dir, marks them `private?`, honours `ARNEIS_PRIVATE_CHARACTERS_DIR`, and resolves the main checkout via `git rev-parse --git-common-dir` from a worktree
-    - [ ] Implement `Character.private_dirs` + `private?` flag (no files copied into the repo)
-- [~] Task: Characters API with private flag
-    - [ ] Write specs: `GET /api/characters?include_private=1` returns `private: true` entries; thumb route serves private photos only for localhost hosts; ids, not paths, in all payloads
-    - [ ] Implement in `server.rb` / `project_store.rb`
-- [ ] Task: Draft store + API
+    - [x] Write specs: `Character.all(include_private: true)` finds characters in a fake `.git-privatize/data/characters` dir, marks them `private?`, honours `ARNEIS_PRIVATE_CHARACTERS_DIR`, and resolves the main checkout via `git rev-parse --git-common-dir` from a worktree
+    - [x] Implement `Character.private_dirs` + `private?` flag (no files copied into the repo)
+- [x] Task: Characters API with private flag `9811bd1`
+    - [x] Write specs: `GET /api/characters?include_private=1` returns `private: true` entries; thumb route serves private photos only for localhost hosts; ids, not paths, in all payloads
+    - [x] Implement in `server.rb` / `project_store.rb`
+- [~] Task: Draft store + API
     - [ ] Write specs: `POST /api/drafts`, `GET`/`PATCH /api/drafts/:id` persist to `out/.drafts/<id>.yaml`; id validation (no traversal); drafts listed in `GET /api/projects` as `kind: Draft`
     - [ ] Implement `Arneis::Web::DraftStore`
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
