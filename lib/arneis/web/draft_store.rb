@@ -70,6 +70,12 @@ module Arneis
       end
 
       # Accepts create({"theme" => ...}) as well as create("theme" => ...) / create(theme: ...) (Ruby 3 kwargs).
+      # Per-draft asset folder (pitch images): out/.drafts/<id>/, or nil for malformed ids.
+      def asset_dir(id)
+        path = draft_path(id)
+        path&.delete_suffix(".yaml")
+      end
+
       def create(attrs = {}, known_cast: nil, **more)
         attrs = stringify(attrs || {}).merge(stringify(more))
         err = validate(attrs, known_cast: known_cast)

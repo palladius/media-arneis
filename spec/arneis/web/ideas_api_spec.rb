@@ -47,6 +47,25 @@ RSpec.describe Arneis::Web::Server, "ideas API" do
     end.new
   end
 
+  let(:fake_imager) do
+    Class.new do
+      attr_reader :calls
+
+      def initialize
+        @calls = []
+      end
+
+      def illustrate(cards, dir:, url_prefix:, reference_images: [])
+        @calls << {cards: cards, dir: dir, url_prefix: url_prefix, reference_images: reference_images}
+        FileUtils.mkdir_p(dir)
+        cards.each_with_index.map do |c, i|
+          File.binwrite(File.join(dir, "pitch_#{@calls.size}#{i}.png"), "PNG#{i}")
+          c.merge(image_url: "#{url_prefix}/pitch_#{@calls.size}#{i}.png")
+        end
+      end
+    end.new
+  end
+
   def app
     Arneis::Web::Server
   end
@@ -56,11 +75,13 @@ RSpec.describe Arneis::Web::Server, "ideas API" do
     Arneis::Web::Server.reset_state!
     Arneis::Web::Server.pitch_generator_factory = ->(_model) { fake_generator }
     Arneis::Web::Server.critics_factory = -> { fake_critics }
+    Arneis::Web::Server.pitch_imager_factory = ->(_model) { fake_imager }
   end
 
   after do
     Arneis::Web::Server.pitch_generator_factory = nil
     Arneis::Web::Server.critics_factory = nil
+    Arneis::Web::Server.pitch_imager_factory = nil
     FileUtils.rm_rf(tmp_out)
   end
 
@@ -133,5 +154,66 @@ RSpec.describe Arneis::Web::Server, "ideas API" do
     id = new_draft("theme" => "x")
     post "/api/drafts/#{id}/ideas", JSON.generate({count: 5})
     expect(fake_generator.calls.last[:count]).to eq(5)
+  end
+
+  describe "pitch card images" do
+    let(:local) { {"HTTP_HOST" => "localhost:4567", "REMOTE_ADDR" => "127.0.0.1"} }
+
+    it "illustrates new cards with cast photos as references and stores image_url (no paths leaked)" do
+      id = new_draft("theme" => "Natale", "cast" => ["yukihiro"])
+      post "/api/drafts/#{id}/ideas"
+      expect(last_response.status).to eq(200)
+      expect(json["ideas"].first["image_url"]).to eq("/drafts/#{id}/pitch/pitch_10.png")
+      call = fake_imager.calls.last
+      expect(call[:dir]).to eq(File.join(tmp_out, ".drafts", id))
+      expect(call[:reference_images]).not_to be_empty
+      expect(call[:reference_images].all? { |r| r.include?("yukihiro") }).to be true
+      expect(last_response.body).not_to include("data/characters")
+    end
+
+    it "skips images when images: false is posted" do
+      id = new_draft("theme" => "Natale")
+      post "/api/drafts/#{id}/ideas", JSON.generate({images: false})
+      expect(fake_imager.calls).to be_empty
+      expect(json["ideas"].first).not_to have_key("image_url")
+    end
+
+    it "serves cached pitch images through a safe route" do
+      id = new_draft("theme" => "Natale")
+      post "/api/drafts/#{id}/ideas"
+      get "/drafts/#{id}/pitch/pitch_10.png"
+      expect(last_response.status).to eq(200)
+      expect(last_response.body).to eq("PNG0")
+
+      get "/drafts/#{id}/pitch/..%2F#{id}.yaml"
+      expect(last_response.status).to eq(404)
+      get "/drafts/#{id}/pitch/evil.sh"
+      expect(last_response.status).to eq(404)
+      get "/drafts/..%2F..%2Fetc/pitch/pitch_1.png"
+      expect(last_response.status).to eq(404)
+    end
+
+    it "serves pitch images of drafts with a private cast only to localhost" do
+      priv = Dir.mktmpdir("arneis_priv_pitch")
+      FileUtils.mkdir_p(File.join(priv, "secretkid"))
+      File.write(File.join(priv, "secretkid", "character.yaml"), {"name" => "Secret Kid", "consistency_images" => "."}.to_yaml)
+      old = ENV[Arneis::Character::PRIVATE_DIR_ENV]
+      ENV[Arneis::Character::PRIVATE_DIR_ENV] = priv
+      Arneis::Web::Server.reset_state!
+      Arneis::Web::Server.pitch_generator_factory = ->(_model) { fake_generator }
+      Arneis::Web::Server.critics_factory = -> { fake_critics }
+      Arneis::Web::Server.pitch_imager_factory = ->(_model) { fake_imager }
+
+      post "/api/drafts", JSON.generate({theme: "x", cast: ["secretkid"]}), local
+      id = json["draft"]["id"]
+      post "/api/drafts/#{id}/ideas", nil, local
+      get "/drafts/#{id}/pitch/pitch_10.png", {}, local
+      expect(last_response.status).to eq(200)
+      get "/drafts/#{id}/pitch/pitch_10.png", {}, {"HTTP_HOST" => "example.org", "REMOTE_ADDR" => "10.1.2.3"}
+      expect(last_response.status).to eq(403)
+    ensure
+      ENV[Arneis::Character::PRIVATE_DIR_ENV] = old
+      FileUtils.rm_rf(priv) if priv
+    end
   end
 end

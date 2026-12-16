@@ -8,6 +8,7 @@ require_relative "project_store"
 require_relative "draft_store"
 require_relative "../pitch_generator"
 require_relative "../critics"
+require_relative "../pitch_imager"
 
 module Arneis
   module Web
@@ -105,7 +106,15 @@ module Arneis
         end
 
         # Injectable AI collaborators (specs swap in fakes; never call Gemini from unit tests).
-        attr_writer :pitch_generator_factory, :critics_factory
+        attr_writer :pitch_generator_factory, :critics_factory, :pitch_imager_factory
+
+        # nil under RSpec unless injected: specs must never reach Vertex.
+        def pitch_imager_factory
+          return @pitch_imager_factory if @pitch_imager_factory
+          return nil if ENV["RSPEC_RUNNING"] == "true"
+
+          ->(model) { Arneis::PitchImager.new(model: model) }
+        end
 
         def pitch_generator_factory
           @pitch_generator_factory || ->(model) { Arneis::PitchGenerator.new(model: model) }
@@ -422,7 +431,25 @@ module Arneis
           scenes: (draft["scenes"] || 4).to_i, cast: cast, count: (body["count"] || 4).to_i,
           avoid_titles: (old_ideas.map { |i| i["title"] } + [picked&.dig("title")]).compact.uniq
         )
+
+        # Nano Banana images run concurrently with Jean-Luc (both are slow); merged back by card id.
+        imager_factory = (body["images"] == false) ? nil : self.class.pitch_imager_factory
+        image_thread = if imager_factory
+          refs = Array(draft["cast"]).filter_map { |cid| catalog[cid] }.flat_map { |c| c.consistency_images(limit: 2) }
+          imager = imager_factory.call(draft.dig("models", "image"))
+          asset_dir = self.class.drafts.asset_dir(params[:id])
+          Thread.new do
+            imager.illustrate(cards, dir: asset_dir, url_prefix: "/drafts/#{params[:id]}/pitch", reference_images: refs)
+          rescue => e
+            warn "[ideas] pitch images failed: #{e.class}: #{e.message}"
+            nil
+          end
+        end
         cards = self.class.critics_factory.call.prescore(cards, theme: theme) unless draft.dig("critics", "plot", "enabled") == false
+        if image_thread && (illustrated = image_thread.value)
+          by_id = illustrated.to_h { |c| [c[:id], c] }
+          cards = cards.map { |c| c.merge(by_id.fetch(c[:id], {}).slice(:image_url, :image_error).compact) }
+        end
 
         ideas = JSON.parse(JSON.generate(cards))
         ideas = [picked] + ideas.reject { |i| i["id"] == picked["id"] } if picked
@@ -432,6 +459,25 @@ module Arneis
         json_response({success: true, ideas: ideas, draft: res[:draft]})
       rescue Arneis::PitchGenerator::Error => e
         halt 502, json_response({success: false, error: "Idea generation failed: #{e.message}"})
+      end
+
+      # Cached pitch-card images (out/.drafts/<id>/pitch_<n>.png). Drafts with a private cast: localhost only.
+      get "/drafts/:id/pitch/:file" do
+        file = params[:file].to_s
+        dir = self.class.drafts.asset_dir(params[:id])
+        halt 404, json_response({error: "Image not found"}) unless dir && Arneis::PitchImager::FILE_RE.match?(file)
+        path = File.join(dir, file)
+        halt 404, json_response({error: "Image not found"}) unless File.file?(path)
+
+        draft = self.class.drafts.get(params[:id]) || {}
+        private_ids = self.class.characters(include_private: true).select(&:private?).map(&:id)
+        has_private = !(Array(draft["cast"]) & private_ids).empty?
+        if has_private && !self.class.local_request?(request)
+          halt 403, json_response({error: "Pitch images with private characters are only served on localhost"})
+        end
+
+        cache_control(*(has_private ? [:private, :no_store] : [:no_cache]))
+        send_file path
       end
 
       # --- Live SSE Stream ---
