@@ -21,6 +21,9 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 - [x] Task: Jean-Luc pre-score `8161037`
     - [x] Write specs: each card gets `{score, verdict}` from the plot critic adapter (reusing the `util/critics.py plot` JSON contract; adapter mocked in specs)
     - [x] Implement `Arneis::Critics` Ruby adapter around `util/critics.py`
+- [ ] Task: Pitch card Nano Banana image
+    - [ ] Write specs (Imagen mocked): each card gets an attention-grabbing image (mood poster or 4-beat storyboard schema) generated in parallel with the cast as references, cached as `out/.drafts/<id>/pitch_<n>.png`, served via a safe route
+    - [ ] Implement in `PitchGenerator` / ideas endpoint (skeleton until ready)
 - [ ] Task: `POST /api/drafts/:id/ideas` endpoint (+ "Rigenera idee" replaces cards, keeps picked card)
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
@@ -40,7 +43,7 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 - [ ] Task: Entry points + page shell
     - [ ] "New project" button in Synoptic + Studio headers; `new.html?step=N&draft=ID`, Carlessian header/footer, stepper, EN/IT
 - [ ] Task: Step 1 Idea (theme, tone chips, languages, scene count, pitch cards with Jean-Luc score, pick/edit/regenerate)
-- [ ] Task: Step 2 Cast (chips with lock badge for private, per-scene cast toggles, identity notes preview)
+- [ ] Task: Step 2 Cast (family pinned first: Riccardo, Kate, Ale, Seby, Lucilla when present; others under "Altri"; lock badge for private, per-scene cast toggles, identity notes preview)
 - [ ] Task: Step 3 Style & Models (model selects from `etc/models.yaml`, title/end card, music prompt/volume, transitions)
 - [ ] Task: Step 4 Budget & Critics (rounds/scene default 10, live $ estimate, Jean-Luc / Mamma / graphics toggles + thresholds + editable personas)
 - [ ] Task: Step 5 Review & Launch (summary, YAML preview, Create / Create & generate / Create, generate & critics)
@@ -48,7 +51,13 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
     - [ ] Playwright/CDP reload test on every step; `audit_webapp.mjs` passes on `new.html`
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
-## Phase 5: Integration, docs, release
+## Phase 5: Autorating feedback loop, integration, docs, release
+- [ ] Task: Autorate everything
+    - [ ] Write specs (raters mocked): pitch text, pitch images, keyframes and clips (video+audio via `Arneis::AvRater`) each get a 0.0-10.0 score with issues + suggested feedback
+    - [ ] Implement image/text rater adapter alongside the AV rater
+- [ ] Task: Auto-drop & regenerate loop
+    - [ ] Write specs: score < 5.0 -> drop + regenerate with issues as feedback, repeat until >= 6.0 or max rounds; keep best take; bands 8.0+ good / 6.0-7.9 worth watching / <= 5.5 discard
+    - [ ] Implement in the generation pipeline (respecting the per-scene budget)
 - [ ] Task: End-to-end dry run (mocked generators) from wizard to Studio, then one real run on a 2-scene project with Riccardo
 - [ ] Task: Docs: `docs/USER MANUAL.md` "New project wizard" section, `SKILL.md` update, `CHANGELOG.md`, `VERSION` bump to 0.4.0 (doc-version spec in sync)
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
