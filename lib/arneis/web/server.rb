@@ -5,6 +5,7 @@ require "json"
 require "tempfile"
 require_relative "job_runner"
 require_relative "project_store"
+require_relative "draft_store"
 
 module Arneis
   module Web
@@ -101,12 +102,18 @@ module Arneis
           @stores[settings.out_dir] ||= ProjectStore.new(settings.out_dir)
         end
 
+        def drafts
+          @draft_stores ||= {}
+          @draft_stores[settings.out_dir] ||= DraftStore.new(settings.out_dir)
+        end
+
         def job_runner
           @job_runner ||= JobRunner.new
         end
 
         def reset_state!
           @stores = {}
+          @draft_stores = {}
           @job_runner = nil
           @characters = nil
         end
@@ -279,6 +286,7 @@ module Arneis
         projects = self.class.store.list_projects.map do |p|
           p.merge(running: self.class.job_runner.running?(p[:id]))
         end
+        projects += self.class.drafts.list.map { |d| d.merge(running: false) }
         json_response({projects: projects, version: Arneis::VERSION})
       end
 
@@ -288,6 +296,36 @@ module Arneis
 
         project[:job] = self.class.job_runner.status(params[:id])
         json_response(project)
+      end
+
+      # --- New Project Wizard drafts (out/.drafts/<id>.yaml) ---
+
+      post "/api/drafts" do
+        body = json_body
+        halt 400, json_response({error: "Body must be a JSON object"}) unless body.is_a?(Hash)
+
+        known = body.key?("cast") ? self.class.characters(include_private: self.class.local_request?(request)).map(&:id) : nil
+        draft = self.class.drafts.create(body, known_cast: known)
+        status 201
+        json_response({success: true, draft: draft})
+      rescue ArgumentError => e
+        halt 400, json_response({success: false, status: "invalid", error: e.message})
+      end
+
+      get "/api/drafts/:id" do
+        draft = self.class.drafts.get(params[:id])
+        halt 404, json_response({error: "Draft not found"}) unless draft
+
+        json_response({draft: draft})
+      end
+
+      patch "/api/drafts/:id" do
+        body = json_body
+        known = (body.is_a?(Hash) && body.key?("cast")) ? self.class.characters(include_private: self.class.local_request?(request)).map(&:id) : nil
+        res = self.class.drafts.update(params[:id], body, known_cast: known)
+        halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
+
+        json_response(res)
       end
 
       # --- Live SSE Stream ---
