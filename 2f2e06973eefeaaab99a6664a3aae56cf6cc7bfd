@@ -1,0 +1,4 @@
+Task: Private character discovery
+Summary: Character.all(include_private:) merges public data/characters with private dirs (ENV ARNEIS_PRIVATE_CHARACTERS_DIR, else <main>/.git-privatize/data/characters and untracked <main>/data/characters), flags them private?; find(include_private:); main_checkout_dir via git common dir; collision warning once per id.
+Files: lib/arneis/character.rb, spec/arneis/character_private_spec.rb (11 examples, tmp git repo + worktree), spec/spec_helper.rb (ENV override to empty tmpdir so tests never read the real private dir).
+Why: wizard Cast step must list family characters from worktrees without copying private photos into git.
