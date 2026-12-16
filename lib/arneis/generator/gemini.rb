@@ -8,7 +8,7 @@ module Arneis
     class Gemini < Base
       def initialize(options = {})
         super
-        @model = Models::MAIN
+        @model = options[:model] || Models::MAIN
         @client = ::Gemini.new(
           credentials: {
             service: "vertex-ai-api",
