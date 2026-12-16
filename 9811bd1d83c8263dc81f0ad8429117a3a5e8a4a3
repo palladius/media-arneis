@@ -1,0 +1,4 @@
+Task: Characters API with private flag
+Summary: Server.characters(include_private:) cache per flag; local_request? = loopback Host AND loopback client IP; /api/characters include_private only honoured locally; thumb 403 for private off-localhost, private/no-store caching; POST /api/projects/:id/characters known ids include private ones when local. project_store.rb unchanged (already id-validated via known list).
+Files: lib/arneis/web/server.rb, spec/arneis/web/characters_api_spec.rb (7 examples).
+Why: wizard Cast step needs lock-badged family characters without exposing private photos beyond localhost.
