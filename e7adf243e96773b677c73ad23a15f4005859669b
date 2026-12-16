@@ -1,0 +1,3 @@
+Task: POST /api/drafts/:id/ideas endpoint (+ Rigenera idee keeps picked card)
+Files: lib/arneis/web/server.rb (Server.pitch_generator_factory / critics_factory writers, ideas route), spec/arneis/web/ideas_api_spec.rb (5 examples, fake generator + critics).
+Note: synchronous request; with real Gemini + parallel critics.py expect ~1-3 min per call.
