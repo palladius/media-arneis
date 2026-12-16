@@ -1,0 +1,4 @@
+Task: Jean-Luc pre-score
+Summary: new lib/arneis/critics.rb (injectable runner; default: timeout 300 uv run --quiet util/critics.py plot --storyboard <tmp.json>, UV_INDEX_URL fallback to pypi.org). storyboard_from_card adds a PITCH PRE-SCORE note to the brief because critics.py plot prompt assumes a birthday trailer with locked scene 1. util/critics.py untouched (owned by the critics showrunner).
+Files: lib/arneis/critics.rb, spec/arneis/critics_spec.rb (5 examples, runner faked).
+Why: each wizard pitch card shows a Jean-Luc score + one-line verdict.
