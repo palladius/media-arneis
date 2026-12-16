@@ -15,10 +15,11 @@
 # See https://rubydoc.info/gems/rspec-core/RSpec/Core/Configuration
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 ENV["RSPEC_RUNNING"] = "true"
+# Never let unit tests discover the real gprism private characters (.git-privatize): point discovery at an empty tmpdir.
+require "tmpdir"
+ENV["ARNEIS_PRIVATE_CHARACTERS_DIR"] = Dir.mktmpdir("arneis_no_private_chars")
 require_relative "support/llm_judge_helper"
 Arneis::Config.load!
-
-
 
 # Disable mock-abolition (ARNEIS_NO_MOCK) during regular unit tests to prevent bleeding from developer's .env file.
 # We only allow it if the current rspec run is targeting e2e or expensive specs.
