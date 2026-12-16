@@ -1,0 +1,2 @@
+Bugfix (reported by user): clicking Draft "Compleanno di papà" (20261216-860ea4) on Synoptic opened studio.html -> "Project not found".
+Files: lib/arneis/web/server.rb (hrefs, draft hint on 404, /new.html placeholder via Server.wizard_placeholder_html), lib/arneis/web/public/studio.js (3 tiny localized edits: row href, skip Draft as default project, redirect on draft 404), spec/arneis/web/draft_links_spec.rb (4 examples).
