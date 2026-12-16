@@ -111,14 +111,23 @@ module Arneis
           @characters = nil
         end
 
-        # Character catalog, cached for 60s (the yaml + image globs are not free).
-        def characters
+        # Character catalog (public, or public + gprism private), cached for 60s (yaml + image globs + git are not free).
+        def characters(include_private: false)
+          @characters ||= {}
           now = Time.now
-          if @characters.nil? || now - @characters_at > 60
-            @characters = Arneis::Character.all
-            @characters_at = now
+          cached = @characters[include_private]
+          if cached.nil? || now - cached[:at] > 60
+            cached = @characters[include_private] = {at: now, list: Arneis::Character.all(include_private: include_private)}
           end
-          @characters
+          cached[:list]
+        end
+
+        LOOPBACK_HOSTS = %w[localhost 127.0.0.1 ::1 [::1]].freeze
+        LOOPBACK_IPS = %w[127.0.0.1 ::1 ::ffff:127.0.0.1].freeze
+
+        # Private (family) data is only ever exposed to a loopback client addressing a loopback host.
+        def local_request?(request)
+          LOOPBACK_HOSTS.include?(request.host.to_s.downcase) && LOOPBACK_IPS.include?(request.ip.to_s)
         end
 
         # Stable signature of a project snapshot, excluding volatile fields (mtime, job log buffer).
@@ -210,11 +219,16 @@ module Arneis
       # --- Characters (data/characters/*/character.yaml) ---
 
       get "/api/characters" do
-        chars = self.class.characters.map do |c|
+        include_private = %w[1 true yes].include?(params[:include_private].to_s.downcase) && self.class.local_request?(request)
+        chars = self.class.characters(include_private: include_private).map do |c|
           {
             id: c.id,
             name: c.name || c.id,
+            full_name: c.full_name,
             emoji: c.emoji,
+            private: c.private?,
+            visual_look: c.visual_look,
+            identity_notes: c.identity_notes,
             thumb_url: c.consistency_images.empty? ? nil : "/characters/#{c.id}/thumb"
           }
         end
@@ -222,20 +236,28 @@ module Arneis
       end
 
       # Only ever serves the first file returned by Character#consistency_images (no user-supplied paths).
+      # Private characters: loopback clients only, never cached by shared caches.
       get "/characters/:id/thumb" do
-        char = self.class.characters.find { |c| c.id == params[:id] }
+        local = self.class.local_request?(request)
+        char = self.class.characters(include_private: local).find { |c| c.id == params[:id] }
+        char ||= self.class.characters(include_private: true).find { |c| c.id == params[:id] && c.private? } unless local
         halt 404, json_response({error: "Character not found"}) unless char
+        halt 403, json_response({error: "Private character photos are only served on localhost"}) if char.private? && !local
 
         img = char.consistency_images.find { |f| File.file?(f) }
         halt 404, json_response({error: "No consistency image"}) unless img
 
-        cache_control :public, max_age: 3600
+        if char.private?
+          cache_control :private, :no_store
+        else
+          cache_control :public, max_age: 3600
+        end
         send_file img
       end
 
       post "/api/projects/:id/characters" do
         body = json_body
-        known = self.class.characters.map(&:id)
+        known = self.class.characters(include_private: self.class.local_request?(request)).map(&:id)
         res = self.class.store.set_project_characters(params[:id], body.is_a?(Hash) ? body["characters"] : nil, known)
         halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
 
