@@ -1,0 +1,4 @@
+Task: Pitch generator
+Summary: new lib/arneis/pitch_generator.rb (injectable llm; default Generator::Gemini.new(model: catalog text default); 3..5 cards requested, capped at 5, Error when none usable; avoid_titles for regeneration; GENERIC_REPLACEMENTS sanitizer for characters/celebrities/brands incl. Mr. Bean, Expendables, Ferrari, Nutella). lib/arneis/generator/gemini.rb: options[:model] override (default unchanged Models::MAIN).
+Files: lib/arneis/pitch_generator.rb, lib/arneis/generator/gemini.rb, spec/arneis/pitch_generator_spec.rb (8 examples, Gemini faked).
+Why: wizard Step 1 "Proponi idee" needs structured, content-policy-safe pitch cards.
