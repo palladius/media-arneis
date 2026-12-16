@@ -2,7 +2,7 @@
 
 Every task follows `conductor/workflow.md`: write the failing spec (Red), implement (Green), refactor, `just test` + `standardrb`, commit, git note.
 
-## Phase 1: Characters (incl. gprism private) + Drafts backend
+## Phase 1: Characters (incl. gprism private) + Drafts backend [checkpoint: 243d9ca]
 - [x] Task: Private character discovery `2f2e069`
     - [x] Write specs: `Character.all(include_private: true)` finds characters in a fake `.git-privatize/data/characters` dir, marks them `private?`, honours `ARNEIS_PRIVATE_CHARACTERS_DIR`, and resolves the main checkout via `git rev-parse --git-common-dir` from a worktree
     - [x] Implement `Character.private_dirs` + `private?` flag (no files copied into the repo)
@@ -12,10 +12,10 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 - [x] Task: Draft store + API `daba63e`
     - [x] Write specs: `POST /api/drafts`, `GET`/`PATCH /api/drafts/:id` persist to `out/.drafts/<id>.yaml`; id validation (no traversal); drafts listed in `GET /api/projects` as `kind: Draft`
     - [x] Implement `Arneis::Web::DraftStore`
-- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+- [x] Task: Phase Verification & Checkpoint (Refer to workflow.md) `243d9ca`
 
 ## Phase 2: Idea generation ("pulsantiera idee di trama")
-- [ ] Task: Pitch generator
+- [~] Task: Pitch generator
     - [ ] Write specs (Gemini mocked): `Arneis::PitchGenerator#generate(theme:, tone:, languages:, scenes:, cast:)` returns 3–5 cards `{title, logline, tone, beats: [{title, description, line}]}`; strips copyrighted names; robust JSON parsing
     - [ ] Implement with `gemini-4-hydrogen` (thinking MEDIUM, Vertex `global`)
 - [ ] Task: Jean-Luc pre-score
