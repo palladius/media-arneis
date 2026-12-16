@@ -9,9 +9,9 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 - [x] Task: Characters API with private flag `9811bd1`
     - [x] Write specs: `GET /api/characters?include_private=1` returns `private: true` entries; thumb route serves private photos only for localhost hosts; ids, not paths, in all payloads
     - [x] Implement in `server.rb` / `project_store.rb`
-- [~] Task: Draft store + API
-    - [ ] Write specs: `POST /api/drafts`, `GET`/`PATCH /api/drafts/:id` persist to `out/.drafts/<id>.yaml`; id validation (no traversal); drafts listed in `GET /api/projects` as `kind: Draft`
-    - [ ] Implement `Arneis::Web::DraftStore`
+- [x] Task: Draft store + API `daba63e`
+    - [x] Write specs: `POST /api/drafts`, `GET`/`PATCH /api/drafts/:id` persist to `out/.drafts/<id>.yaml`; id validation (no traversal); drafts listed in `GET /api/projects` as `kind: Draft`
+    - [x] Implement `Arneis::Web::DraftStore`
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 2: Idea generation ("pulsantiera idee di trama")
