@@ -15,10 +15,10 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 - [x] Task: Phase Verification & Checkpoint (Refer to workflow.md) `243d9ca`
 
 ## Phase 2: Idea generation ("pulsantiera idee di trama")
-- [~] Task: Pitch generator
-    - [ ] Write specs (Gemini mocked): `Arneis::PitchGenerator#generate(theme:, tone:, languages:, scenes:, cast:)` returns 3–5 cards `{title, logline, tone, beats: [{title, description, line}]}`; strips copyrighted names; robust JSON parsing
-    - [ ] Implement with `gemini-4-hydrogen` (thinking MEDIUM, Vertex `global`)
-- [ ] Task: Jean-Luc pre-score
+- [x] Task: Pitch generator `96bd7bd`
+    - [x] Write specs (Gemini mocked): `Arneis::PitchGenerator#generate(theme:, tone:, languages:, scenes:, cast:)` returns 3–5 cards `{title, logline, tone, beats: [{title, description, line}]}`; strips copyrighted names; robust JSON parsing
+    - [x] Implement with `gemini-4-hydrogen` (thinking MEDIUM, Vertex `global`)
+- [~] Task: Jean-Luc pre-score
     - [ ] Write specs: each card gets `{score, verdict}` from the plot critic adapter (reusing the `util/critics.py plot` JSON contract; adapter mocked in specs)
     - [ ] Implement `Arneis::Critics` Ruby adapter around `util/critics.py`
 - [ ] Task: `POST /api/drafts/:id/ideas` endpoint (+ "Rigenera idee" replaces cards, keeps picked card)
