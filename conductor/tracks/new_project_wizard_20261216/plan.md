@@ -21,9 +21,9 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 - [x] Task: Jean-Luc pre-score `8161037`
     - [x] Write specs: each card gets `{score, verdict}` from the plot critic adapter (reusing the `util/critics.py plot` JSON contract; adapter mocked in specs)
     - [x] Implement `Arneis::Critics` Ruby adapter around `util/critics.py`
-- [~] Task: Pitch card Nano Banana image
-    - [ ] Write specs (Imagen mocked): each card gets an attention-grabbing image (mood poster or 4-beat storyboard schema) generated in parallel with the cast as references, cached as `out/.drafts/<id>/pitch_<n>.png`, served via a safe route
-    - [ ] Implement in `PitchGenerator` / ideas endpoint (skeleton until ready)
+- [x] Task: Pitch card Nano Banana image `833bfc2`
+    - [x] Write specs (Imagen mocked): each card gets an attention-grabbing image (mood poster or 4-beat storyboard schema) generated in parallel with the cast as references, cached as `out/.drafts/<id>/pitch_<n>.png`, served via a safe route
+    - [x] Implement in `PitchGenerator` / ideas endpoint (skeleton until ready)
 - [x] Task: `POST /api/drafts/:id/ideas` endpoint (+ "Rigenera idee" replaces cards, keeps picked card) `e7adf24`
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
