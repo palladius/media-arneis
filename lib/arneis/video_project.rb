@@ -171,7 +171,7 @@ module Arneis
               "Output ONLY that prompt: no options, no headings, no markdown, no preamble."
             if keyframe_path
               enhance_instruction += " The video STARTS from a provided first-frame image: describe the motion, action and camera movement continuing from that frame, " \
-                "refer to the people as they appear in the frame (e.g. 'the man in glasses') and keep them IDENTICAL (same face, hair, clothing); never introduce a different person."
+                "refer to the people as they appear in the frame (e.g. 'the man in the yellow polo') and keep them IDENTICAL (same face, hair, clothing); never introduce a different person."
             end
             enhancement = gemini_generator.generate(prompt_request, system_instruction: enhance_instruction)
             enhanced_prompt = enhancement[:content]
@@ -350,7 +350,7 @@ module Arneis
     def identity_lock(characters)
       names = characters.map(&:name).join(" and ")
       notes = characters.filter_map { |c| c.identity_notes && "#{c.name}: #{c.identity_notes}" }
-      lock = "The face and identity of #{names} MUST match the reference photos EXACTLY (same facial features, hair, glasses, skin tone, build)."
+      lock = "The face and identity of #{names} MUST match the reference photos EXACTLY (same facial features, hair, eyewear or lack of it, facial hair or lack of it, skin tone, build, age)."
       notes.empty? ? lock : "#{lock} #{notes.join(" ")}"
     end
 

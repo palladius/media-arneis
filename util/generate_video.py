@@ -72,6 +72,12 @@ def main():
         aspect_ratio="16:9",
         fps=24,
         generate_audio=True,
+        # Veo tends to burn garbled subtitles/captions and logos into dialogue scenes: steer it away by default.
+        negative_prompt=os.getenv(
+            "ARNEIS_VEO_NEGATIVE_PROMPT",
+            "subtitles, captions, on-screen text, title cards, watermark, logos, brand names, "
+            "morphing objects, duplicated objects, extra limbs, extra people appearing, distorted faces",
+        ) or None,
     )
 
     generate_kwargs = {
