@@ -80,5 +80,5 @@ This file tracks all major tracks for the project. Each track has its own detail
 
 ---
 
-- [ ] **Track: Arneis Studio "New project" wizard: plot ideas with Jean-Luc pre-scores, cast incl. gprism private characters, models, budget and adversarial critics**
+- [~] **Track: Arneis Studio "New project" wizard: plot ideas with Jean-Luc pre-scores, cast incl. gprism private characters, models, budget and adversarial critics**
 *Link: [./tracks/new_project_wizard_20261216/](./tracks/new_project_wizard_20261216/)*
