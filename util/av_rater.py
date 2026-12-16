@@ -16,7 +16,10 @@ nonsense speech, lip-sync, morphing, garbled on-screen text, plot fit, likeness.
 
 Usage:
   util/av_rater.py clip    --video X.mp4 --scene-text "..." [--language it|en|it+en|auto] [--refs DIR] [--keyframe K.png]
-  util/av_rater.py project --dir OUTDIR [--language ...] [--no-montage] [--parallel 4]
+  util/av_rater.py project --dir OUTDIR [--language ...] [--no-montage] [--parallel 2] [--force]
+
+Project mode caches each clip's result in video/scene_N/av_rating.json (reused while the mp4 and scene text are
+unchanged) and retries 429 quota errors with exponential backoff.
 
 Output: strict JSON on stdout (logs on stderr).
   clip:    {video_quality, audio_quality, overall, likeness, issues[], transcript{language,text}, suggested_feedback, model, rated_at}
@@ -37,6 +40,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -162,7 +166,7 @@ def ref_images(refs_dir, limit=6):
     return sorted(p for p in d.rglob("*") if p.suffix.lower() in IMAGE_EXT)[:limit]
 
 
-def call_gemini(parts, resp_schema, retries=3):
+def call_gemini(parts, resp_schema, retries=6):
     from google import genai
     from google.genai import types
 
@@ -186,7 +190,11 @@ def call_gemini(parts, resp_schema, retries=3):
             return json.loads(text)
         except Exception as e:
             last = e
-            log(f"⚠️  rater attempt {attempt + 1} failed: {e}")
+            msg = str(e)
+            log(f"⚠️  rater attempt {attempt + 1} failed: {msg[:160]}")
+            if attempt + 1 < retries:
+                # 429 TPM quota: back off hard (video+audio requests are token-heavy)
+                time.sleep(min(30 * (2 ** attempt), 240) if ("429" in msg or "RESOURCE_EXHAUSTED" in msg) else 3)
     raise RuntimeError(f"rater failed after {retries} attempts: {last}")
 
 
@@ -263,7 +271,7 @@ def guess_language(text):
     return "it+en" if it and en else ("it" if it else ("en" if en else "auto"))
 
 
-def rate_project(outdir, language=None, montage=True, parallel=4, refs=None):
+def rate_project(outdir, language=None, montage=True, parallel=2, refs=None, force=False):
     import yaml
 
     outdir = Path(outdir)
@@ -279,10 +287,24 @@ def rate_project(outdir, language=None, montage=True, parallel=4, refs=None):
 
     def run(job):
         scene, video, text, kf = job
+        cache = video.parent / "av_rating.json"
+        sig = {"video_mtime": video.stat().st_mtime, "video_size": video.stat().st_size, "scene_text": text, "model": MODEL}
+        if not force and cache.exists():
+            try:
+                cached = json.loads(cache.read_text())
+                if cached.get("_sig") == sig:
+                    log(f"♻️  scene {scene}: cached rating (video unchanged), overall {cached.get('overall')}")
+                    return {"scene": scene, "video": str(video.relative_to(outdir)),
+                            **{k: v for k, v in cached.items() if k != "_sig"}}
+            except Exception:
+                pass
         try:
             r = rate_clip(video, text, language or guess_language(text), refs=refs, keyframe=kf)
+            cache.write_text(json.dumps({**r, "_sig": sig}, ensure_ascii=False, indent=2))
+            log(f"✅ scene {scene}: video {r['video_quality']} audio {r['audio_quality']} overall {r['overall']}")
         except Exception as e:  # a single failing clip must not kill the project rating
             r = {"error": str(e)[:500], "overall": None}
+            log(f"❌ scene {scene}: {str(e)[:200]}")
         return {"scene": scene, "video": str(video.relative_to(outdir)), **r}
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, parallel)) as ex:
@@ -335,7 +357,8 @@ def main():
     p.add_argument("--language", choices=["it", "en", "it+en", "auto"])
     p.add_argument("--refs")
     p.add_argument("--no-montage", action="store_true")
-    p.add_argument("--parallel", type=int, default=4)
+    p.add_argument("--parallel", type=int, default=2)
+    p.add_argument("--force", action="store_true", help="ignore cached per-clip ratings (video/scene_N/av_rating.json)")
     a = ap.parse_args()
 
     try:
@@ -344,7 +367,8 @@ def main():
                 raise SystemExit(f"video not found: {a.video}")
             res = rate_clip(a.video, a.scene_text, a.language, refs=a.refs, keyframe=a.keyframe)
         else:
-            res = rate_project(a.dir, a.language, montage=not a.no_montage, parallel=a.parallel, refs=a.refs)
+            res = rate_project(a.dir, a.language, montage=not a.no_montage, parallel=a.parallel, refs=a.refs,
+                               force=a.force)
     except RuntimeError as e:
         log(f"❌ {e}")
         sys.exit(2)

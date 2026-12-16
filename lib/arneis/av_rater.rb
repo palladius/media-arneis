@@ -17,7 +17,7 @@ module Arneis
     REPO_ROOT = File.expand_path("../..", __dir__)
     SCRIPT = File.join(REPO_ROOT, "util", "av_rater.py")
     DEFAULT_TIMEOUT_SEC = 420
-    PROJECT_TIMEOUT_SEC = 900
+    PROJECT_TIMEOUT_SEC = 1800
     RATING_KEYS = %w[video_quality audio_quality overall likeness issues suggested_feedback transcript model rated_at].freeze
     STATE_LOCK = Mutex.new
 
