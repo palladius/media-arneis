@@ -1,0 +1,11 @@
+Phase 1 verification report (Characters incl. gprism private + Drafts backend)
+Automated: timeout 150 just test -> 196 examples, 0 failures; bundle exec standardrb on changed files -> clean.
+Manual (run by coordinator on http://127.0.0.1:4567; server binds 127.0.0.1 only, localhost resolves to ::1):
+1 /api/characters?include_private=1 -> alessandro, kate, kate-best, kate2016, riccardo2016, sebastian private; public private:false; 0 paths in JSON
+2 /api/characters -> public only
+3 private thumb 200 local / 403 foreign Host; yukihiro thumb 200
+4 POST /api/drafts -> 20261216-860ea4 with defaults
+5 PATCH deep-merge ok; unknown key 400; traversal 404
+6 draft listed in /api/projects as kind Draft
+7 git status clean of private files
+User confirmation: CONFIRMED (relayed by coordinator 2026-12-16T11:50Z).
