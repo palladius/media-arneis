@@ -1,0 +1,4 @@
+Task: Draft store + API
+Summary: Arneis::Web::DraftStore (create/get/update/list/validate; atomic tmp+rename writes; hashes deep-merge, arrays replace; immutable id/created_at/updated_at/status; validated keys kind/step/scenes/languages/tone/cast/models/budget/critics/aspect_ratio + typed free-form keys for later steps). Server: Server.drafts per out_dir, POST 201 / GET / PATCH (400 invalid, 404 unknown/malicious id), drafts appended to /api/projects with running:false.
+Files: lib/arneis/web/draft_store.rb, lib/arneis/web/server.rb, spec/arneis/web/draft_store_spec.rb (11 examples).
+Why: F5-safe server-side persistence for the 5-step New Project wizard.
