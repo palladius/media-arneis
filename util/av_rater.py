@@ -30,7 +30,8 @@ Scores are 0.0-10.0 with ONE decimal. total = 0.7*mean(clip overall) + 0.3*min(c
 
 Auth: Vertex AI via ADC only (GOOGLE_CLOUD_PROJECT, default ric-cccwiki; location global). No API keys.
 Env: ARNEIS_RATER_MODEL (default gemini-4-neon), ARNEIS_RATER_THINKING (default HIGH),
-     ARNEIS_RATER_MAX_INLINE_MB (default 15: bigger videos are transcoded to 720p before upload).
+     ARNEIS_RATER_MAX_INLINE_MB (default 15: bigger videos are transcoded to 720p before upload),
+     ARNEIS_RATER_HTTP_TIMEOUT (seconds per Gemini request, default 300).
 """
 import argparse
 import concurrent.futures
@@ -50,6 +51,9 @@ LOCATION = os.getenv("ARNEIS_RATER_LOCATION", "global")
 MODEL = os.getenv("ARNEIS_RATER_MODEL", "gemini-4-neon")
 THINKING = os.getenv("ARNEIS_RATER_THINKING", "HIGH")
 MAX_INLINE_MB = float(os.getenv("ARNEIS_RATER_MAX_INLINE_MB", "15"))
+HTTP_TIMEOUT_SEC = float(os.getenv("ARNEIS_RATER_HTTP_TIMEOUT", "300"))
+AUTH_ERRORS = ("Reauthentication is needed", "UNAUTHENTICATED", "PERMISSION_DENIED", "403 Forbidden",
+               "DefaultCredentialsError", "invalid_grant")
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 
 ISSUE_TYPES = ["pronunciation", "grammar", "nonsense_speech", "lip_sync", "artifact", "morphing",
@@ -140,9 +144,10 @@ def video_bytes(path):
     log(f"🗜️  {path} is {size_mb:.1f}MB > {MAX_INLINE_MB}MB: transcoding to 720p for upload")
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "small.mp4"
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(path), "-vf", "scale=-2:720",
+        subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", str(path), "-vf", "scale=-2:720",
                         "-c:v", "libx264", "-preset", "veryfast", "-b:v", "1800k", "-maxrate", "2200k",
-                        "-bufsize", "4000k", "-c:a", "aac", "-b:a", "128k", str(out)], check=True)
+                        "-bufsize", "4000k", "-c:a", "aac", "-b:a", "128k", str(out)],
+                       check=True, stdin=subprocess.DEVNULL, timeout=300)
         return out.read_bytes()
 
 
@@ -170,7 +175,9 @@ def call_gemini(parts, resp_schema, retries=6):
     from google import genai
     from google.genai import types
 
-    client = genai.Client(vertexai=True, project=PROJECT, location=LOCATION)
+    # Per-request HTTP timeout: a stuck multimodal call must fail (and be retried) instead of hanging forever.
+    client = genai.Client(vertexai=True, project=PROJECT, location=LOCATION,
+                          http_options=types.HttpOptions(timeout=int(HTTP_TIMEOUT_SEC * 1000)))
     last = None
     for attempt in range(retries):
         try:
@@ -192,6 +199,8 @@ def call_gemini(parts, resp_schema, retries=6):
             last = e
             msg = str(e)
             log(f"⚠️  rater attempt {attempt + 1} failed: {msg[:160]}")
+            if any(k in msg for k in AUTH_ERRORS):  # human action needed (re-login / scopes): never retry
+                raise RuntimeError(f"auth error, run `gcloud auth application-default login`: {msg[:300]}")
             if attempt + 1 < retries:
                 # 429 TPM quota: back off hard (video+audio requests are token-heavy)
                 time.sleep(min(30 * (2 ** attempt), 240) if ("429" in msg or "RESOURCE_EXHAUSTED" in msg) else 3)
