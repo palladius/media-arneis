@@ -1,0 +1,3 @@
+Task: Pitch card Nano Banana image
+Files: lib/arneis/pitch_imager.rb, lib/arneis/web/server.rb (pitch_imager_factory, nil under RSpec unless injected; image thread in ideas route; pitch image route), lib/arneis/web/draft_store.rb (asset_dir), spec/arneis/pitch_imager_spec.rb (5), spec/arneis/web/ideas_api_spec.rb (+4).
+Note: TDD order for this task was spec+impl in one step for PitchImager (route/integration specs were Red first). Another agent's uncommitted rating_routes lines in server.rb were deliberately NOT staged (index built via git update-index).
