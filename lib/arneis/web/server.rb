@@ -137,6 +137,50 @@ module Arneis
           LOOPBACK_HOSTS.include?(request.host.to_s.downcase) && LOOPBACK_IPS.include?(request.ip.to_s)
         end
 
+        # Minimal Carlessian page for new.html?draft=<id> (read-only draft summary, all values HTML-escaped).
+        def wizard_placeholder_html(draft, requested_id)
+          h = ->(v) { Rack::Utils.escape_html(v.to_s) }
+          body = if draft
+            rows = {
+              "Title" => draft["title"], "Theme" => draft["theme"], "Scenes" => draft["scenes"],
+              "Languages" => Array(draft["languages"]).join(", "), "Tone" => Array(draft["tone"]).join(", "),
+              "Cast" => Array(draft["cast"]).join(", "), "Ideas" => Array(draft["ideas"]).size,
+              "Updated" => draft["updated_at"]
+            }.map { |k, v| "<tr><th>#{h[k]}</th><td>#{h[v]}</td></tr>" }.join
+            "<h1>#{h[draft["title"].to_s.strip.empty? ? "Untitled draft" : draft["title"]]}</h1>" \
+              "<p class=\"table-footnote\">Draft <code>#{h[draft["id"]]}</code></p><table class=\"data-table\">#{rows}</table>"
+          elsif requested_id
+            "<h1>Draft not found</h1><p>No draft with id <code>#{h[requested_id]}</code>.</p>"
+          else
+            "<h1>New project</h1>"
+          end
+          <<~HTML
+            <!DOCTYPE html>
+            <html lang="en" data-theme="dark">
+            <head>
+              <meta charset="UTF-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+              <title>Arneis Studio — New project</title>
+              <link rel="stylesheet" href="/studio.css?v=#{h[asset_version]}">
+            </head>
+            <body data-page="new">
+              <header class="carlessian-header">
+                <a class="brand-link" href="/synoptic.html"><span class="brand-title">Arneis Studio</span></a>
+              </header>
+              <main class="container">
+                #{body}
+                <p><em>New project wizard coming soon (Phase 4) / Procedura guidata in arrivo.</em></p>
+                <p><a href="/synoptic.html">&larr; Back to Synoptic</a></p>
+              </main>
+              <footer class="carlessian-footer">
+                <div class="footer-left"><strong>Arneis Studio</strong> <span>v#{h[Arneis::VERSION]}</span></div>
+                <div class="footer-links"><a href="https://github.com/palladius/media-arneis" target="_blank" rel="noopener">GH Repo</a></div>
+              </footer>
+            </body>
+            </html>
+          HTML
+        end
+
         # Stable signature of a project snapshot, excluding volatile fields (mtime, job log buffer).
         def state_signature(snap)
           return "null" unless snap
@@ -196,6 +240,14 @@ module Arneis
 
       get "/studio.html" do
         html_page("studio.html")
+      end
+
+      # Placeholder until the Phase 4 wizard ships: shows a draft read-only so Synoptic draft rows never 404.
+      get "/new.html" do
+        cache_control :no_store
+        content_type :html
+        draft = params[:draft] ? self.class.drafts.get(params[:draft].to_s) : nil
+        self.class.wizard_placeholder_html(draft, params[:draft])
       end
 
       # --- Operational Health ---
@@ -284,15 +336,20 @@ module Arneis
 
       get "/api/projects" do
         projects = self.class.store.list_projects.map do |p|
-          p.merge(running: self.class.job_runner.running?(p[:id]))
+          p.merge(running: self.class.job_runner.running?(p[:id]), href: "studio.html?project=#{p[:id]}")
         end
-        projects += self.class.drafts.list.map { |d| d.merge(running: false) }
+        projects += self.class.drafts.list.map { |d| d.merge(running: false, href: "new.html?draft=#{d[:id]}") }
         json_response({projects: projects, version: Arneis::VERSION})
       end
 
       get "/api/projects/:id" do
         project = self.class.store.get_project(params[:id])
-        halt 404, json_response({error: "Project not found"}) unless project
+        unless project
+          if self.class.drafts.get(params[:id])
+            halt 404, json_response({error: "This is a draft, not a project yet", draft: true, href: "new.html?draft=#{params[:id]}"})
+          end
+          halt 404, json_response({error: "Project not found"})
+        end
 
         project[:job] = self.class.job_runner.status(params[:id])
         json_response(project)
