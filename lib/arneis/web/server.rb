@@ -9,6 +9,7 @@ require_relative "draft_store"
 require_relative "../pitch_generator"
 require_relative "../critics"
 require_relative "../pitch_imager"
+require_relative "rating_routes"
 
 module Arneis
   module Web
@@ -98,6 +99,7 @@ module Arneis
       set :logging, false
       set :protection, except: :json_csrf
       set :host_authorization, permitted_hosts: %w[localhost 127.0.0.1 ::1 example.org .local]
+      register RatingRoutes # AV autorater endpoints (lib/arneis/web/rating_routes.rb)
 
       class << self
         def store

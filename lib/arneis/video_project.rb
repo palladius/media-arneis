@@ -8,12 +8,16 @@ require "rainbow"
 require "json"
 require "time"
 require "open3"
+require_relative "diction"
+require_relative "av_rater"
 
 module Arneis
   class VideoProject
     MAX_KEYFRAME_REFERENCES = 14 # Nano Banana multimodal input cap
 
     attr_reader :project_title, :scenes, :output_path, :data, :metadata
+    # Injectable for specs; defaults to a real Arneis::AvRater (util/av_rater.py) when auto-rating.
+    attr_writer :av_rater
 
     def initialize(yaml_path)
       puts Rainbow("💧 Hydrating and validating project from #{yaml_path}...").cyan
@@ -73,6 +77,8 @@ module Arneis
     end
 
     def process(async: true, verify: false, dryrun: false, eval: true)
+      @dryrun = dryrun
+      @rating_threads = []
       if dryrun
         puts Rainbow("🌵 [DRYRUN] Validation complete. Running orchestration with MOCKS...").yellow
       else
@@ -145,6 +151,8 @@ module Arneis
           update_scene_status(scene["scene"], "in_progress")
           begin
             prompt_request = "Enhance this video scene description: #{scene["description"]}"
+            diction = diction_guidance(scene["description"])
+            prompt_request += "\n\n#{diction}" if diction
             feedback_text = latest_feedback_for(state_scene)
             if feedback_text
               puts Rainbow("  💬 [FEEDBACK] Applying director feedback to Scene #{scene["scene"]}: #{feedback_text}").cyan
@@ -169,6 +177,11 @@ module Arneis
               "NEVER name copyrighted characters, celebrities, real people, films or brands (e.g. Spider-Man, Mr. Bean, Tom Cruise, James Bond, Mission Impossible): " \
               "describe them generically instead (e.g. 'a masked acrobatic hero in a red-and-blue suit', 'a clumsy deadpan comedian in a tweed jacket'). " \
               "Output ONLY that prompt: no options, no headings, no markdown, no preamble."
+            if diction
+              enhance_instruction += " The scene has SPOKEN DIALOGUE: keep every line verbatim inside double quotes, state who speaks it and the voice " \
+                "(e.g. 'native Italian speaker from Emilia-Romagna, natural Italian prosody'), and include the pronunciation hints given " \
+                "(e.g. 'Zurigo, pronounced zoo-REE-go'). No subtitles or on-screen text."
+            end
             if keyframe_path
               enhance_instruction += " The video STARTS from a provided first-frame image: describe the motion, action and camera movement continuing from that frame, " \
                 "refer to the people as they appear in the frame (e.g. 'the man in the yellow polo') and keep them IDENTICAL (same face, hair, clothing); never introduce a different person."
@@ -254,6 +267,7 @@ module Arneis
       end
 
       orchestrator.run
+      join_rating_threads
       update_project_status(final_project_status)
     end
 
@@ -465,11 +479,53 @@ module Arneis
       "done"
     end
 
+    # Diction block (verbatim dialogue + Italian stress hints) for a scene description, or nil without dialogue.
+    def diction_guidance(description)
+      @diction ||= Diction.load("it")
+      @diction.prompt_guidance(description, romagnolo: !!@data["romagnolo"])
+    rescue => e
+      warn "⚠️  [DICTION] #{e.message}"
+      nil
+    end
+
+    def autorate?(veo_output)
+      AvRater.autorate_enabled? && !@dryrun && !Config.dryrun? && File.exist?(veo_output) && !File.exist?("#{veo_output}.mock")
+    end
+
+    # Auto-rate hook: rate a freshly verified clip in the background. Rating failures never fail the scene.
+    def schedule_autorate(scene_num, veo_output)
+      return unless autorate?(veo_output)
+      return if @av_rater.nil? && ENV["RSPEC_RUNNING"] == "true" # unit tests never call real Gemini
+
+      rater = @av_rater || AvRater.new
+      dir = File.expand_path(@output_path)
+      (@rating_threads ||= []) << Thread.new do
+        puts Rainbow("  🎧 [AV RATER] Rating Scene #{scene_num} (video + audio)...").cyan
+        scene = Array(load_state_safely&.dig("scenes")).find { |s| s["scene"] == scene_num } || {}
+        kf = scene["keyframe"] ? File.join(dir, scene["keyframe"]) : nil
+        r = rater.rate_clip(video: veo_output, scene_text: scene["description"].to_s, keyframe: kf)
+        # Same mutex as every other .state.yaml write in this process, so status updates and ratings never clobber.
+        @mutex.synchronize do
+          AvRater.persist_clip!(dir, scene_num, r)
+          AvRater.refresh_total!(dir)
+        end
+        puts Rainbow("  🎧 [AV RATER] Scene #{scene_num}: overall #{r["overall"]} (video #{r["video_quality"]}, audio #{r["audio_quality"]})").cyan
+      rescue => e
+        warn Rainbow("  ⚠️  [AV RATER] Scene #{scene_num} rating failed (scene kept): #{Config.sanitize(e.message.to_s.lines.first(2).join.strip)}").yellow
+      end
+    end
+
+    def join_rating_threads
+      Array(@rating_threads).each { |t| t.join(AvRater::DEFAULT_TIMEOUT_SEC + 60) }
+      @rating_threads = []
+    end
+
     def validate_scene(scene, veo_output)
       puts "  🛡️  Validating scene #{scene["scene"]} artifact..."
       v_result = Validator.validate_and_rename!(veo_output, :video)
       if v_result[:success]
         update_scene_status(scene["scene"], "verified")
+        schedule_autorate(scene["scene"], veo_output)
       else
         update_scene_status(scene["scene"], "failed", v_result[:message])
       end

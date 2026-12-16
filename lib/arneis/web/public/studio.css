@@ -1059,3 +1059,61 @@ pre.media-error-msg {
 .montage-info-row { display: flex; justify-content: space-between; gap: 8px; color: var(--text-muted); align-items: center; }
 .montage-info-row .tabular { color: var(--text); }
 .montage-info audio { width: 100%; }
+
+/* ---- AV autorater: score badge (hover breakdown), header total, Redo ---- */
+.rating-slot:empty { display: none; }
+.rating-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: help;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.rating-badge .icon { width: 12px; height: 12px; }
+.rating-pop {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: 340px;
+  max-height: 420px;
+  overflow: auto;
+  padding: 10px 12px;
+  background: var(--bg-elev);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+  cursor: auto;
+}
+.rating-badge:hover .rating-pop,
+.rating-badge:focus .rating-pop,
+.rating-badge:focus-within .rating-pop { display: block; }
+.rating-grid { border-collapse: collapse; margin-bottom: 6px; }
+.rating-grid th { text-align: left; font-weight: 600; color: var(--text-muted); padding: 2px 12px 2px 0; }
+.rating-grid td { padding: 2px 0; }
+.rating-pop-h { margin-top: 8px; font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); }
+.rating-issues { margin: 4px 0 0; padding-left: 16px; }
+.rating-issues li { margin-bottom: 4px; }
+.rating-issue-type { font-family: "Roboto Mono", ui-monospace, monospace; font-size: 10.5px; color: var(--text-dim); }
+.rating-transcript { margin-top: 2px; color: var(--text); font-style: italic; }
+.rating-pop-meta { margin-top: 8px; font-size: 10.5px; color: var(--text-dim); }
+.rating-total { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rating-total .icon { width: 12px; height: 12px; }
+.rating-total.hidden, #rate-all-btn.hidden { display: none; }
+[data-redo-slot]:empty { display: none; }
+.pill-btn--redo {
+  background: var(--bad-bg);
+  border-color: var(--bad-border);
+  color: var(--bad);
+  font-weight: 700;
+}
+.pill-btn--redo:hover { background: var(--bad-solid); color: #fff; }

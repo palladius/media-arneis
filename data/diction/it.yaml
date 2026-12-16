@@ -1,0 +1,111 @@
+# Arneis Diction lexicon (Italian) — tricky words/places for Veo voices and the AV rater.
+# Each entry: word (plain spelling, as written in dialogue), stressed (with grave/acute accent on the
+# stressed vowel, for prompts only — never show it on screen), phonetic (English-speaker friendly hint,
+# stressed syllable in CAPS), aliases (other surface forms to match), wrong (typical mispronunciations heard).
+language: it
+voice_direction: >-
+  Native Italian speaker from Emilia-Romagna, natural Italian prosody and intonation, clear diction,
+  correct word stress; never an English or Spanish accent.
+romagnolo_flavour: >-
+  Optional Romagnolo warmth: open, sing-song vowels, relaxed friendly tone, a hint of "socmel"-style
+  jovial energy, but standard Italian words (no dialect unless the line is written in dialect).
+words:
+  - word: Zurigo
+    stressed: Zurìgo
+    phonetic: zoo-REE-go
+    wrong: ["Zùrigo (ZOO-ree-go)"]
+    note: Italian name of Zürich; stress on the second syllable.
+  - word: auguri
+    stressed: augùri
+    phonetic: ow-GOO-ree
+    aliases: ["tanti auguri"]
+    wrong: ["àuguri (OW-goo-ree)"]
+  - word: compleanno
+    stressed: compleànno
+    phonetic: kom-pleh-AHN-no
+    aliases: ["buon compleanno"]
+    wrong: ["còmpleanno", "complèanno"]
+    note: double N must be held.
+  - word: Filo d'Argenta
+    stressed: Filo d'Argènta
+    phonetic: FEE-lo dar-JEN-ta
+    aliases: ["Argenta"]
+    wrong: ["Àrgenta (AR-jen-ta)"]
+  - word: Amarone
+    stressed: Amaróne
+    phonetic: ah-ma-ROH-neh
+    wrong: ["Amaròne pronounced like 'Amarone' in English (AM-a-rone)"]
+  - word: Spritz
+    stressed: Sprìtz
+    phonetic: SPRITZ (short i, hard final tz)
+    wrong: ["Spreetz", "Sprites"]
+  - word: Bologna
+    stressed: Bològna
+    phonetic: bo-LOHN-ya
+    wrong: ["bo-LOG-na (hard G)", "ba-LOW-nee"]
+  - word: Lugano
+    stressed: Lugàno
+    phonetic: loo-GAH-no
+  - word: Ravenna
+    stressed: Ravènna
+    phonetic: ra-VEN-na
+  - word: Romagna
+    stressed: Romàgna
+    phonetic: ro-MAHN-ya
+    aliases: ["Emilia-Romagna", "romagnolo", "romagnola"]
+  - word: Ferrara
+    stressed: Ferràra
+    phonetic: fer-RAH-ra
+    note: rolled double R.
+  - word: Riccardo
+    stressed: Riccàrdo
+    phonetic: ree-KAR-do
+    wrong: ["RICK-ar-do", "Ricardo with one C"]
+  - word: leggenda
+    stressed: leggènda
+    phonetic: led-JEN-da
+  - word: squadra
+    stressed: squàdra
+    phonetic: SKWAH-dra
+  - word: arrivo
+    stressed: arrìvo
+    phonetic: ar-REE-vo
+    aliases: ["in arrivo"]
+  - word: Prosecco
+    stressed: Prosècco
+    phonetic: pro-SEK-ko
+  - word: Lambrusco
+    stressed: Lambrùsco
+    phonetic: lam-BROO-sko
+  - word: tagliatelle
+    stressed: tagliatèlle
+    phonetic: tal-ya-TEL-leh
+  - word: piadina
+    stressed: piadìna
+    phonetic: pya-DEE-na
+  - word: salute
+    stressed: salùte
+    phonetic: sa-LOO-teh
+    note: the toast "cheers".
+  - word: cin cin
+    stressed: cìn cìn
+    phonetic: chin-chin
+  - word: Svizzera
+    stressed: Svìzzera
+    phonetic: ZVEET-tse-ra
+    wrong: ["Svizzèra"]
+  - word: Milano
+    stressed: Milàno
+    phonetic: mee-LAH-no
+  - word: Mantova
+    stressed: Màntova
+    phonetic: MAHN-to-va
+    wrong: ["Mantòva"]
+  - word: Taranto
+    stressed: Tàranto
+    phonetic: TAH-ran-to
+    wrong: ["Taràntò"]
+  - word: Udine
+    stressed: Ùdine
+    phonetic: OO-dee-neh
+    wrong: ["Udìne"]
