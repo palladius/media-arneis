@@ -6,6 +6,8 @@ require "tempfile"
 require_relative "job_runner"
 require_relative "project_store"
 require_relative "draft_store"
+require_relative "../pitch_generator"
+require_relative "../critics"
 
 module Arneis
   module Web
@@ -100,6 +102,17 @@ module Arneis
         def store
           @stores ||= {}
           @stores[settings.out_dir] ||= ProjectStore.new(settings.out_dir)
+        end
+
+        # Injectable AI collaborators (specs swap in fakes; never call Gemini from unit tests).
+        attr_writer :pitch_generator_factory, :critics_factory
+
+        def pitch_generator_factory
+          @pitch_generator_factory || ->(model) { Arneis::PitchGenerator.new(model: model) }
+        end
+
+        def critics_factory
+          @critics_factory || -> { Arneis::Critics.new }
         end
 
         def drafts
@@ -383,6 +396,42 @@ module Arneis
         halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
 
         json_response(res)
+      end
+
+      # Pitch cards ("Proponi idee" / "Rigenera idee"): Gemini pitches + Jean-Luc pre-scores, stored in draft["ideas"].
+      # Regeneration replaces the cards but keeps draft["picked_idea"] (if any) as the first card.
+      post "/api/drafts/:id/ideas" do
+        draft = self.class.drafts.get(params[:id])
+        halt 404, json_response({error: "Draft not found"}) unless draft
+        theme = draft["theme"].to_s.strip
+        halt 400, json_response({error: "Set a theme/occasion on the draft first"}) if theme.empty?
+
+        body = json_body
+        body = {} unless body.is_a?(Hash)
+        catalog = self.class.characters(include_private: self.class.local_request?(request)).to_h { |c| [c.id, c] }
+        cast = Array(draft["cast"]).filter_map do |cid|
+          c = catalog[cid]
+          c && {id: c.id, name: c.name || c.id, visual_look: c.visual_look}
+        end
+        old_ideas = Array(draft["ideas"]).select { |i| i.is_a?(Hash) }
+        picked = draft["picked_idea"].is_a?(Hash) ? draft["picked_idea"] : nil
+
+        generator = self.class.pitch_generator_factory.call(draft.dig("models", "text"))
+        cards = generator.generate(
+          theme: theme, tone: Array(draft["tone"]), languages: Array(draft["languages"]),
+          scenes: (draft["scenes"] || 4).to_i, cast: cast, count: (body["count"] || 4).to_i,
+          avoid_titles: (old_ideas.map { |i| i["title"] } + [picked&.dig("title")]).compact.uniq
+        )
+        cards = self.class.critics_factory.call.prescore(cards, theme: theme) unless draft.dig("critics", "plot", "enabled") == false
+
+        ideas = JSON.parse(JSON.generate(cards))
+        ideas = [picked] + ideas.reject { |i| i["id"] == picked["id"] } if picked
+        res = self.class.drafts.update(params[:id], {"ideas" => ideas})
+        halt 500, json_response(res) unless res[:success]
+
+        json_response({success: true, ideas: ideas, draft: res[:draft]})
+      rescue Arneis::PitchGenerator::Error => e
+        halt 502, json_response({success: false, error: "Idea generation failed: #{e.message}"})
       end
 
       # --- Live SSE Stream ---
