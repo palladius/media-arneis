@@ -1,0 +1,3 @@
+Task: Budget estimator
+Files: lib/arneis/budget.rb, spec/arneis/budget_spec.rb (5 examples: formula, no cast/no music, draft defaults, API exposure, factory state), lib/arneis/web/server.rb (estimate in draft responses), lib/arneis/project_factory.rb (budget_estimate).
+Note: done before the create endpoint because ProjectFactory stores the estimate.
