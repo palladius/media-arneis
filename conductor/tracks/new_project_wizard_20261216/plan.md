@@ -14,7 +14,7 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
     - [x] Implement `Arneis::Web::DraftStore`
 - [x] Task: Phase Verification & Checkpoint (Refer to workflow.md) `243d9ca`
 
-## Phase 2: Idea generation ("pulsantiera idee di trama")
+## Phase 2: Idea generation ("pulsantiera idee di trama") [checkpoint: d9b2946]
 - [x] Task: Pitch generator `96bd7bd`
     - [x] Write specs (Gemini mocked): `Arneis::PitchGenerator#generate(theme:, tone:, languages:, scenes:, cast:)` returns 3–5 cards `{title, logline, tone, beats: [{title, description, line}]}`; strips copyrighted names; robust JSON parsing
     - [x] Implement with `gemini-4-hydrogen` (thinking MEDIUM, Vertex `global`)
@@ -25,10 +25,10 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
     - [x] Write specs (Imagen mocked): each card gets an attention-grabbing image (mood poster or 4-beat storyboard schema) generated in parallel with the cast as references, cached as `out/.drafts/<id>/pitch_<n>.png`, served via a safe route
     - [x] Implement in `PitchGenerator` / ideas endpoint (skeleton until ready)
 - [x] Task: `POST /api/drafts/:id/ideas` endpoint (+ "Rigenera idee" replaces cards, keeps picked card) `e7adf24`
-- [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
+- [x] Task: Phase Verification & Checkpoint (Refer to workflow.md) `d9b2946`
 
 ## Phase 3: Project creation + launch
-- [ ] Task: Draft → VideoProject spec
+- [~] Task: Draft → VideoProject spec
     - [ ] Write specs: `ProjectFactory.build(draft)` produces YAML that passes `VideoProjectContract` (characters, scene titles/descriptions/characters, trailer_title, end_text, background_music, models) and a `.state.yaml` with cast, models, budget, critics config
     - [ ] Implement `Arneis::ProjectFactory`
 - [ ] Task: `POST /api/drafts/:id/create {generate, critics}`
