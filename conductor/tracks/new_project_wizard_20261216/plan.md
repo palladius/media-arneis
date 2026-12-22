@@ -31,12 +31,12 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
 - [x] Task: Draft → VideoProject spec `3973813`
     - [x] Write specs: `ProjectFactory.build(draft)` produces YAML that passes `VideoProjectContract` (characters, scene titles/descriptions/characters, trailer_title, end_text, background_music, models) and a `.state.yaml` with cast, models, budget, critics config
     - [x] Implement `Arneis::ProjectFactory`
-- [ ] Task: `POST /api/drafts/:id/create {generate, critics}`
+- [~] Task: `POST /api/drafts/:id/create {generate, critics}`
     - [ ] Write specs: creates `out/<ts>_<slug>/`, returns studio URL, spawns `arnectl apply`/critic loop only when requested (JobRunner mocked)
     - [ ] Implement; critic loop entry point `arnectl critics <dir> --max-rounds N` wrapping `util/critics.py`
-- [~] Task: Budget estimator
-    - [ ] Write specs: `$ = scenes × max_rounds × Pricing::COST_PER_VEO_GEN (+ keyframes + music)`, exposed on the draft
-    - [ ] Implement
+- [x] Task: Budget estimator `0e28e74`
+    - [x] Write specs: `$ = scenes × max_rounds × Pricing::COST_PER_VEO_GEN (+ keyframes + music)`, exposed on the draft
+    - [x] Implement
 - [ ] Task: Phase Verification & Checkpoint (Refer to workflow.md)
 
 ## Phase 4: Wizard UI (`new.html`)
