@@ -52,7 +52,7 @@ module Arneis
         round += 1
       end
 
-      report["status"] = (report["scenes"].values.all? { |s| s["passed"] }) ? "accepted" : "budget_exhausted"
+      report["status"] = overall_status(report)
       report["finished_at"] = Time.now.utc.iso8601
       persist(report)
       say "🏁 Critics loop #{report["status"]}"
@@ -80,27 +80,48 @@ module Arneis
         next if entry["passed"] # accepted in an earlier round (or no critic applies)
 
         video = File.join(@dir, "video", "scene_#{scene["scene"]}", "video.mp4")
-        critic = critic_for(scene, state, cfg)
-        if critic.nil?
-          entry.merge!("passed" => true, "skipped" => true, "round_passed" => round)
+        # Nothing is ever accepted unjudged: a missing or mocked clip is "no_video", whatever the critics config.
+        unless real_video?(video)
+          entry.merge!("passed" => false, "status" => "no_video", "error" => "no video yet")
+          say "  ⚪ #{aid}: no video yet"
           next
         end
-        unless File.file?(video)
-          entry["passed"] = false
-          entry["error"] = "no video yet"
+
+        critic = critic_for(scene, state, cfg)
+        if critic.nil? # real clip, but no critic applies (e.g. no Riccardo and graphics off)
+          entry.merge!("passed" => true, "skipped" => true, "status" => "accepted", "error" => nil, "round_passed" => round)
           next
         end
 
         entry["rounds"] = round
         verdict = evaluate(video, scene, critic, cfg)
         entry.merge!(verdict.except(:fixes).transform_keys(&:to_s))
+        entry["status"] = if entry["passed"]
+          "accepted"
+        else
+          (entry["error"] ? "error" : "rejected")
+        end
         if entry["passed"]
           entry["round_passed"] = round
-        else
+        elsif entry["error"].nil?
           failing[aid] = verdict[:fixes]
         end
       end
       failing
+    end
+
+    # Precedence: no_video > budget_exhausted (clips rejected/errored) > plot_below_threshold > accepted.
+    def overall_status(report)
+      scenes = report["scenes"].values
+      return "no_video" if scenes.empty? || scenes.any? { |x| x["status"] == "no_video" }
+      return "budget_exhausted" unless scenes.all? { |x| x["passed"] }
+      return "plot_below_threshold" if report["plot"] && !report["plot"]["passed"]
+
+      "accepted"
+    end
+
+    def real_video?(path)
+      File.file?(path) && File.size(path).positive? && !File.exist?("#{path}.mock")
     end
 
     def critic_for(scene, state, cfg)

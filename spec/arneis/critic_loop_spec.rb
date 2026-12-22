@@ -41,17 +41,18 @@ RSpec.describe Arneis::CriticLoop do
   let(:fake_critics) do
     Class.new do
       attr_reader :plot_calls, :clip_calls
-      attr_accessor :likeness_seq
+      attr_accessor :likeness_seq, :plot_score
 
       def initialize
         @plot_calls = []
         @clip_calls = []
         @likeness_seq = [9.0]
+        @plot_score = 7.5
       end
 
       def plot(sb)
         @plot_calls << sb
-        {score: 7.5, verdict: "Bof.", rewrite_demands: ["Faster setup"], per_scene: []}
+        {score: plot_score, verdict: "Bof.", rewrite_demands: ["Faster setup"], per_scene: []}
       end
 
       def clip(video:, scene_text:, critic:, keyframe: nil)
@@ -93,6 +94,7 @@ RSpec.describe Arneis::CriticLoop do
 
   it "regenerates failing clips with critic feedback until they pass or the round budget is spent" do
     fake_critics.likeness_seq = [5.0, 6.0, 9.0]
+    fake_critics.plot_score = 9.5
     report = loop_for(max_rounds: 3, generate: true).run
     expect(resumes.size).to eq(3) # initial generation + 2 regenerations
     expect(feedbacks.map { |f| f[1] }).to eq(%w[scene_1 scene_1])
@@ -124,7 +126,7 @@ RSpec.describe Arneis::CriticLoop do
     log = JSON.parse(File.read(File.join(dir, "critics_log.json")))
     expect(log["plot"]["score"]).to eq(7.5)
     state = YAML.load_file(File.join(dir, ".state.yaml"))
-    expect(state["critics_log"]["status"]).to eq("accepted")
+    expect(state["critics_log"]["status"]).to eq("plot_below_threshold") # plot 7.5 < 9
     expect(state["characters"]).to eq(["riccardo"])
     expect(state["scenes"].size).to eq(2)
   end
@@ -134,5 +136,53 @@ RSpec.describe Arneis::CriticLoop do
     report = loop_for(max_rounds: 1, generate: false).run
     expect(report["scenes"]["scene_1"]).to include("passed" => false)
     expect(report["scenes"]["scene_1"]["error"]).to include("quota")
+  end
+
+  describe "never accepting what was not judged (check 7 regression)" do
+    def wipe_videos
+      [1, 2].each { |n| FileUtils.rm_f(File.join(dir, "video", "scene_#{n}", "video.mp4")) }
+    end
+
+    it "marks scenes without a video as no_video and the run as not accepted, even without an applicable critic" do
+      wipe_videos
+      report = loop_for(max_rounds: 1, generate: false).run
+      expect(report["scenes"]["scene_1"]).to include("passed" => false, "status" => "no_video")
+      expect(report["scenes"]["scene_2"]).to include("passed" => false, "status" => "no_video") # no critic applies
+      expect(report["status"]).not_to eq("accepted")
+      expect(fake_critics.clip_calls).to be_empty
+    end
+
+    it "treats mocked videos (video.mp4.mock) as missing" do
+      File.write(File.join(dir, "video", "scene_2", "video.mp4.mock"), "MOCK_VEO_VIDEO_FOR: x")
+      report = loop_for(max_rounds: 1, generate: false).run
+      expect(report["scenes"]["scene_2"]).to include("passed" => false, "status" => "no_video")
+    end
+
+    it "auto-accepts a scene with no applicable critic only when a real video exists" do
+      report = loop_for(max_rounds: 1, generate: false).run
+      expect(report["scenes"]["scene_2"]).to include("passed" => true, "skipped" => true, "status" => "accepted")
+    end
+
+    it "fails the run when the plot score is below threshold, even if every clip passes" do
+      report = loop_for(max_rounds: 1, generate: false).run # plot 7.5 < 9, clips pass
+      expect(report["scenes"].values.all? { |x| x["passed"] }).to be true
+      expect(report["status"]).to eq("plot_below_threshold")
+      expect(JSON.parse(File.read(File.join(dir, "critics_log.json")))["status"]).to eq("plot_below_threshold")
+    end
+
+    it "accepts only when plot passes (or is disabled) and all clips pass" do
+      critics_cfg["plot"] = {"enabled" => false, "threshold" => 9}
+      state = YAML.load_file(File.join(dir, ".state.yaml"))
+      File.write(File.join(dir, ".state.yaml"), state.merge("critics" => critics_cfg).to_yaml)
+      expect(loop_for(max_rounds: 1, generate: false).run["status"]).to eq("accepted")
+    end
+
+    it "reports no_video as the status when clips are missing" do
+      wipe_videos
+      critics_cfg["plot"] = {"enabled" => false}
+      state = YAML.load_file(File.join(dir, ".state.yaml"))
+      File.write(File.join(dir, ".state.yaml"), state.merge("critics" => critics_cfg).to_yaml)
+      expect(loop_for(max_rounds: 1, generate: false).run["status"]).to eq("no_video")
+    end
   end
 end
