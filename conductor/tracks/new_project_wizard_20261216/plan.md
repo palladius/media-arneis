@@ -44,6 +44,7 @@ Every task follows `conductor/workflow.md`: write the failing spec (Red), implem
     - [ ] "New project" button in Synoptic + Studio headers; `new.html?step=N&draft=ID`, Carlessian header/footer, stepper, EN/IT
 - [ ] Task: Step 1 Idea (theme, tone chips, languages, scene count, pitch cards with Jean-Luc score, pick/edit/regenerate)
 - [ ] Task: Step 2 Cast (family pinned first: Riccardo, Kate, Ale, Seby, Lucilla when present; others under "Altri"; lock badge for private, per-scene cast toggles, identity notes preview)
+    - [ ] If the cast changes after a pitch card was picked, warn ("the beats mention people no longer in the cast") and offer to rewrite the beats for the new cast (seen in Phase 3 verification: a family card reused on a yukihiro-only draft still mentioned "Sebastian" in scene 2)
 - [ ] Task: Step 3 Style & Models (model selects from `etc/models.yaml`, title/end card, music prompt/volume, transitions)
 - [ ] Task: Step 4 Budget & Critics (rounds/scene default 10, live $ estimate, Jean-Luc / Mamma / graphics toggles + thresholds + editable personas)
 - [ ] Task: Step 5 Review & Launch (summary, YAML preview, Create / Create & generate / Create, generate & critics)
