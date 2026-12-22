@@ -1,0 +1,2 @@
+Bugfix from Phase 3 manual check 7 (coordinator): arnectl critics out/20261222_123336_il-codice-della-tagliatella --max-rounds 1 on an ungenerated project printed Critics loop accepted, exit 0.
+TDD: 6 new examples in spec/arneis/critic_loop_spec.rb written first (5 failed Red), then fixed in lib/arneis/critic_loop.rb (real_video?, overall_status). 2 existing examples updated for the stricter plot rule. just test: 286 examples, 0 failures.
