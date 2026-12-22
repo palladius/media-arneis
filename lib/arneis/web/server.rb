@@ -9,6 +9,7 @@ require_relative "draft_store"
 require_relative "../pitch_generator"
 require_relative "../critics"
 require_relative "../pitch_imager"
+require_relative "../budget"
 require_relative "rating_routes"
 
 module Arneis
@@ -388,7 +389,7 @@ module Arneis
         known = body.key?("cast") ? self.class.characters(include_private: self.class.local_request?(request)).map(&:id) : nil
         draft = self.class.drafts.create(body, known_cast: known)
         status 201
-        json_response({success: true, draft: draft})
+        json_response({success: true, draft: draft, estimate: Arneis::Budget.for_draft(draft)})
       rescue ArgumentError => e
         halt 400, json_response({success: false, status: "invalid", error: e.message})
       end
@@ -397,7 +398,7 @@ module Arneis
         draft = self.class.drafts.get(params[:id])
         halt 404, json_response({error: "Draft not found"}) unless draft
 
-        json_response({draft: draft})
+        json_response({draft: draft, estimate: Arneis::Budget.for_draft(draft)})
       end
 
       patch "/api/drafts/:id" do
@@ -406,7 +407,7 @@ module Arneis
         res = self.class.drafts.update(params[:id], body, known_cast: known)
         halt((res[:status] == "not_found") ? 404 : 400, json_response(res)) unless res[:success]
 
-        json_response(res)
+        json_response(res.merge(estimate: Arneis::Budget.for_draft(res[:draft])))
       end
 
       # Pitch cards ("Proponi idee" / "Rigenera idee"): Gemini pitches + Jean-Luc pre-scores, stored in draft["ideas"].

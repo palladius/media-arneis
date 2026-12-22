@@ -9,6 +9,7 @@ require "fileutils"
 require "tmpdir"
 require_relative "model_catalog"
 require_relative "schema"
+require_relative "budget"
 
 module Arneis
   class ProjectFactory
@@ -179,9 +180,9 @@ module Arneis
       }
     end
 
-    # Overridden once the budget estimator lands (kept separate so this file has no pricing logic).
     def budget_estimate
-      {}
+      est = Budget.for_draft(@d)
+      {"estimate_usd" => est[:max_total_usd], "first_pass_usd" => est[:first_pass_usd]}
     end
   end
 end
