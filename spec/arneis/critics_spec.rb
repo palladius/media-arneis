@@ -71,4 +71,18 @@ RSpec.describe Arneis::Critics do
     plot_json["overall"] = 42
     expect(critics.plot({"title" => "x", "scenes" => []})[:score]).to eq(10.0)
   end
+
+  it "calls util/critics.py clip with video, scene text, critic and optional keyframe" do
+    seen = []
+    clip_runner = lambda do |argv|
+      seen << argv
+      [JSON.generate({"mamma" => {"likeness" => 8.0}}), "", true]
+    end
+    res = described_class.new(runner: clip_runner).clip(video: "/v/x.mp4", scene_text: "hero sips wine", critic: "mamma",
+      keyframe: "/nonexistent.png")
+    expect(res["mamma"]["likeness"]).to eq(8.0)
+    argv = seen.first
+    expect(argv).to include("clip", "--video", "/v/x.mp4", "--scene-text", "hero sips wine", "--critic", "mamma")
+    expect(argv).not_to include("--keyframe")
+  end
 end

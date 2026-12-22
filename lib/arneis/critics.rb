@@ -65,6 +65,20 @@ module Arneis
       end
     end
 
+    # Per-clip critics (util/critics.py clip): critic is "mamma" (likeness vs Riccardo refs), "jeanluc" or "both".
+    # Returns the raw JSON hash ({"mamma" => {...}, "jeanluc" => {...}}).
+    def clip(video:, scene_text:, critic: "both", keyframe: nil)
+      args = ["clip", "--video", video.to_s, "--scene-text", scene_text.to_s, "--critic", critic.to_s]
+      args += ["--keyframe", keyframe.to_s] if keyframe && File.exist?(keyframe.to_s)
+      out, err, ok = @runner.call(command(args))
+      raise Error, "critics.py clip failed: #{err.to_s.strip[-500..] || err}" unless ok
+
+      data = extract_json(out)
+      raise Error, "critics.py clip returned no JSON object" unless data.is_a?(Hash)
+
+      data
+    end
+
     # Adds :jeanluc => {score, verdict} (or {score: nil, error:}) to each card; runs up to max_parallel at once.
     def prescore(cards, theme: nil)
       results = Array.new(cards.size)

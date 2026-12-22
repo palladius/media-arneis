@@ -555,6 +555,20 @@ module Arneis
       end
     end
 
+    desc "critics FOLDER_PATH", "Adversarial critic loop: Jean-Luc plot score, then per-clip Mamma/graphics critics with regeneration"
+    method_option :max_rounds, type: :numeric, default: 10, desc: "Max Veo takes per scene (budget)"
+    method_option :generate, type: :boolean, default: false, desc: "Run arnectl resume first and regenerate failing clips"
+    def critics(folder_path)
+      unless File.exist?(File.join(folder_path.to_s, ".state.yaml"))
+        puts Rainbow("❌ #{folder_path} is not an Arneis project folder (.state.yaml missing)").red
+        exit 1
+      end
+
+      require_relative "critic_loop"
+      report = CriticLoop.new(folder_path, max_rounds: options[:max_rounds], generate: options[:generate]).run
+      exit((report["status"] == "accepted") ? 0 : 2)
+    end
+
     desc "serve", "Launch Arneis Studio local web UI (Sinatra + Puma + SSE)"
     method_option :port, type: :numeric, default: 4567, aliases: "-p", desc: "Port to listen on"
     method_option :host, type: :string, default: "127.0.0.1", desc: "Bind host"
@@ -644,7 +658,7 @@ module Arneis
       dry_run = options[:dryrun]
       action_word = dry_run ? "Would archive" : "Archiving"
       puts Rainbow("🧹 Scanning out/ for junk projects...").cyan
-      puts "Dry-run: #{dry_run ? 'ENABLED' : 'DISABLED'}"
+      puts "Dry-run: #{dry_run ? "ENABLED" : "DISABLED"}"
 
       subfolders = Dir.glob("out/*").select { |f| File.directory?(f) }
       archived_count = 0

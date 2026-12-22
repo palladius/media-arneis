@@ -118,6 +118,19 @@ module Arneis
         end
       end
 
+      # Internal transition draft -> created (status is immutable through #update).
+      def mark_created(id, project_id)
+        path = draft_path(id)
+        return nil unless path && File.file?(path)
+
+        @mutex.synchronize do
+          draft = YAML.safe_load_file(path) || {}
+          draft.merge!("status" => "created", "project_id" => project_id, "updated_at" => Time.now.utc.iso8601)
+          write(path, draft)
+          draft
+        end
+      end
+
       # Synoptic-friendly summaries (kind: "Draft"), newest first.
       def list
         return [] unless Dir.exist?(@drafts_dir)
@@ -127,6 +140,8 @@ module Arneis
           next unless ID_RE.match?(id)
 
           d = YAML.safe_load_file(path) || {}
+          next if d["status"] == "created" # it is a real project now
+
           summarize(id, d, path)
         rescue Psych::Exception
           nil

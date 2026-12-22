@@ -10,6 +10,7 @@ require_relative "../pitch_generator"
 require_relative "../critics"
 require_relative "../pitch_imager"
 require_relative "../budget"
+require_relative "../project_factory"
 require_relative "rating_routes"
 
 module Arneis
@@ -462,6 +463,39 @@ module Arneis
         json_response({success: true, ideas: ideas, draft: res[:draft]})
       rescue Arneis::PitchGenerator::Error => e
         halt 502, json_response({success: false, error: "Idea generation failed: #{e.message}"})
+      end
+
+      # Draft -> VideoProject: writes out/<ts>_<slug>/ and optionally starts generation and/or the critic loop.
+      # {critics: true} runs `arnectl critics <dir> --max-rounds N [--generate]` (the loop drives generation itself);
+      # {generate: true} alone runs `arnectl resume <dir>`.
+      post "/api/drafts/:id/create" do
+        draft = self.class.drafts.get(params[:id])
+        halt 404, json_response({error: "Draft not found"}) unless draft
+        if draft["status"] == "created"
+          halt 409, json_response({error: "Draft already created", project_id: draft["project_id"],
+                                   studio_url: "studio.html?project=#{draft["project_id"]}"})
+        end
+
+        body = json_body
+        body = {} unless body.is_a?(Hash)
+        res = Arneis::ProjectFactory.create!(draft, out_dir: settings.out_dir)
+        self.class.drafts.mark_created(params[:id], res[:project_id])
+
+        pid = res[:project_id]
+        dir = res[:dir]
+        job = if body["critics"] == true
+          rounds = (draft.dig("budget", "max_rounds_per_scene") || Arneis::Budget::DEFAULT_ROUNDS).to_i
+          args = ["critics", dir, "--max-rounds", rounds.to_s]
+          args << "--generate" if body["generate"] == true
+          self.class.job_runner.spawn_arnectl(pid, *args)
+        elsif body["generate"] == true
+          self.class.job_runner.spawn_arnectl(pid, "resume", dir)
+        end
+
+        status 201
+        json_response({success: true, project_id: pid, studio_url: "studio.html?project=#{pid}", job: job})
+      rescue Arneis::ProjectFactory::Invalid, Arneis::Schema::ValidationError => e
+        halt 422, json_response({success: false, error: e.message, errors: e.respond_to?(:errors) ? e.errors : {}})
       end
 
       # Cached pitch-card images (out/.drafts/<id>/pitch_<n>.png). Drafts with a private cast: localhost only.
