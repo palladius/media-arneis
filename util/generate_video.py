@@ -60,7 +60,12 @@ def main():
                     print(f"🎞️ Saved to {args.output}", file=sys.stderr)
                     print(f"MEDIA:{args.output}")
                     sys.exit(0)
-            print("⚠️ Done but no results found.", file=sys.stderr)
+            # RAI-filtered output is terminal: report it as an Error so the orchestrator stops polling.
+            reasons = getattr(op_status.result, "rai_media_filtered_reasons", None) if op_status.result else None
+            if reasons:
+                print(f"❌ Error: Responsible AI safety filter blocked the video: {' '.join(reasons)}", file=sys.stderr)
+            else:
+                print("❌ Error: Operation done but no video was returned.", file=sys.stderr)
             sys.exit(1)
         else:
             print("⏳ Still in progress.", file=sys.stderr)
@@ -75,7 +80,7 @@ def main():
         # Veo tends to burn garbled subtitles/captions and logos into dialogue scenes: steer it away by default.
         negative_prompt=os.getenv(
             "ARNEIS_VEO_NEGATIVE_PROMPT",
-            "subtitles, captions, on-screen text, title cards, watermark, logos, brand names, "
+            "subtitles, captions, on-screen text, title cards, watermark, logos, brand names, musical notes, floating symbols, graphics, "
             "morphing objects, duplicated objects, extra limbs, extra people appearing, distorted faces",
         ) or None,
     )
