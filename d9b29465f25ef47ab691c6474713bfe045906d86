@@ -1,0 +1,12 @@
+Phase 2 verification report (Idea generation)
+Automated: timeout 150 just test -> 227 examples, 0 failures (at 833bfc2); standardrb clean on changed files.
+Manual (coordinator, side instance on :4568, 2026-12-22): all 8 checks passed:
+1 Synoptic draft row -> new.html placeholder; studio.html?project=<draft> redirects to new.html
+2 /api/projects hrefs: drafts new.html, projects studio.html
+3 real ideas run with family cast: 3 cards x 4 beats, Jean-Luc scores 4.0-4.5 with verdicts, no brand/celebrity names
+4 pick + regenerate kept the picked card first, new titles for the rest
+5 3 Nano Banana images generated and served
+6 private-cast pitch image -> 403 for foreign Host
+7 traversal -> 404
+8 git status clean (no out/.drafts, no private files)
+User confirmation: Riccardo approved the plan 2026-12-22 (relayed by coordinator as Phase 2 confirmation).
