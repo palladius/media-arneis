@@ -1,0 +1,3 @@
+Task: POST /api/drafts/:id/create {generate, critics}
+Files: lib/arneis/web/server.rb (create route), lib/arneis/web/draft_store.rb (mark_created, list hides created), lib/arneis/critic_loop.rb, lib/arneis/critics.rb (clip), lib/arneis/cli.rb (critics command), specs: web/create_project_spec.rb (5, JobRunner mocked), critic_loop_spec.rb (7, fake critics/resume/feedback), cli_critics_spec.rb (2), critics_spec.rb (+1).
+Limits (v1): util/critics.py Mamma persona/refs are Riccardo-specific so likeness is judged only on scenes featuring riccardo; plot score is advisory (writer persona in critics.py is birthday/Riccardo-specific, so no automatic storyboard rewrite).
